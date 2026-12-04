@@ -94,7 +94,7 @@ export interface AppInfo {
 }
 
 export type ViewMode = 'chords' | 'lyrics'
-export type ExportFormat = 'opensong' | 'chordpro' | 'pdf' | 'html'
+export type ExportFormat = 'opensong' | 'chordpro' | 'pdf' | 'html' | 'text'
 
 /** Data embedded in standalone (exported / print) documents. */
 export interface StandaloneData {

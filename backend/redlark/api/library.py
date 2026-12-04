@@ -132,7 +132,7 @@ def delete_song(song_id: str, access: LibraryAccess = Depends(editable_library))
 @router.get("/songs/{song_id}/export")
 def export_one_song(
     song_id: str,
-    format: Literal["opensong", "chordpro", "pdf", "html"],
+    format: Literal["opensong", "chordpro", "pdf", "html", "text"],
     key: str = "",
     mode: Literal["chords", "lyrics"] = "chords",
     access: LibraryAccess = Depends(library_access),
@@ -221,14 +221,14 @@ def delete_set(set_id: str, access: LibraryAccess = Depends(editable_library)):
 
 
 class ExportRequest(BaseModel):
-    format: Literal["opensong", "chordpro", "pdf", "html"]
+    format: Literal["opensong", "chordpro", "pdf", "html", "text"]
     mode: Literal["chords", "lyrics"] = "chords"
     # One of: explicit items (unsaved set / selection), a saved set, or the whole library.
     items: list[SetItemIn] | None = None
     set_id: str | None = None
     all: bool = False
     name: str = ""
-    combine: bool = True  # PDF/HTML: one document instead of a zip of files
+    combine: bool = True  # PDF/HTML/text: one document instead of a zip of files
     numbered: bool = False
     print_layout: bool = False  # HTML: lay out for printing (no toolbar), used by the Print buttons
 

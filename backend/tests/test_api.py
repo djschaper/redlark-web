@@ -85,6 +85,13 @@ def test_export_opensong_and_chordpro(local_client):
     names = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
     assert "Songs/10,000 Reasons (Bless The Lord)" in names and "Sets/2020-01-05" in names
 
+    r = c.get(f"/api/libraries/{lib}/songs/{sid}/export", params={"format": "text"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
+    assert "filename*=UTF-8''10%2C000%20Reasons%20%28Bless%20The%20Lord%29.txt" in r.headers["content-disposition"]
+    assert "Bless the Lord O my soul" in r.text
+    r = c.post(f"/api/libraries/{lib}/export", json={"format": "text", "set_id": "2020-01-05"})
+    assert r.headers["content-type"].startswith("text/plain") and "Chorus 1" in r.text
+
 
 def test_import_chordpro(local_client, fixtures, opensong_dir):
     c, lib = local_client, local_client.lib

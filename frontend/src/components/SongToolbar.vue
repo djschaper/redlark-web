@@ -64,6 +64,7 @@ function choose(format: ExportFormat) {
           <div v-if="menuOpen" class="menu-popover" @mouseleave="menuOpen = false">
             <button @click="choose('pdf')"><Icon name="filePdf" /> PDF ({{ mode }})</button>
             <button @click="choose('html')"><Icon name="fileCode" /> Web page (HTML)</button>
+            <button @click="choose('text')"><Icon name="fileLines" /> Lyrics text file</button>
             <button @click="choose('chordpro')"><Icon name="download" /> ChordPro</button>
             <button @click="choose('opensong')"><Icon name="download" /> OpenSong</button>
           </div>

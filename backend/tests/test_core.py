@@ -1,6 +1,6 @@
 from redlark.core.chordpro import parse_chordpro, song_to_chordpro
 from redlark.core.chords import parse_key, transpose_chord, transposition_change
-from redlark.core.lyrics import clean_lyric, lyrics_only
+from redlark.core.lyrics import clean_lyric, lyrics_only, song_to_lyrics_text
 from redlark.core.opensong import (
     parse_header,
     parse_lyrics,
@@ -11,6 +11,7 @@ from redlark.core.opensong import (
     song_to_xml,
     transpose_song,
 )
+from redlark.core.plaintext import parse_plain_text
 
 
 def test_transpose_cases(chord_cases):
@@ -95,6 +96,21 @@ def test_chordpro_export_roundtrip(reasons_xml):
     back = parse_chordpro(cho)
     a = [ln.lyric_text for s in lyrics_only(parse_lyrics(song.lyrics)) for ln in s.lines]
     b = [ln.lyric_text for s in lyrics_only(parse_lyrics(back.lyrics)) for ln in s.lines]
+    assert a == b
+
+
+def test_lyrics_text_export_roundtrip(reasons_xml):
+    song = parse_song_xml(reasons_xml)
+    text = song_to_lyrics_text(song)
+    assert text.startswith("10,000 Reasons (Bless The Lord)\n\nChorus 1\nBless the Lord O my soul O my soul\n")
+    assert "[" not in text and "Instrumental" not in text
+    assert "Ten thousand years and then forevermore" in text
+    assert f"CCLI Song # {song.ccli}" in text
+    back = parse_plain_text(text)
+    assert (back.title, back.ccli, back.copyright) == (song.title, song.ccli, song.copyright)
+    assert back.author == ", ".join(a.strip() for a in song.author.split("|"))
+    a = [(s.label, [ln.lyric_text for ln in s.lines]) for s in lyrics_only(parse_lyrics(song.lyrics))]
+    b = [(s.label, [ln.lyric_text.strip() for ln in s.lines]) for s in lyrics_only(parse_lyrics(back.lyrics))]
     assert a == b
 
 

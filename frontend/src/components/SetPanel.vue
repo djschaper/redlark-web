@@ -246,6 +246,7 @@ function onChange() {
               <button @click="doExport('pdf', 'chords')"><Icon name="filePdf" /> PDF with chords</button>
               <button @click="doExport('pdf', 'lyrics')"><Icon name="filePdf" /> PDF lyrics only</button>
               <button @click="doExport('html')"><Icon name="fileCode" /> Web page (HTML)</button>
+              <button @click="doExport('text')"><Icon name="fileLines" /> Lyrics text file</button>
               <button @click="doExport('chordpro')"><Icon name="download" /> ChordPro files (zip)</button>
               <button @click="doExport('opensong')"><Icon name="download" /> OpenSong set (zip)</button>
             </div>

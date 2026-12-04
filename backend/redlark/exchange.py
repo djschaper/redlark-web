@@ -1,4 +1,4 @@
-"""Import and export of songs/sets in OpenSong, ChordPro, PDF and self-contained HTML."""
+"""Import and export of songs/sets in OpenSong, ChordPro, PDF, self-contained HTML and lyrics text."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from pathlib import PurePosixPath
 from typing import Literal
 
 from .core.chordpro import parse_chordpro, song_to_chordpro
+from .core.lyrics import song_to_lyrics_text
 from .core.model import SetItem, Song, SongSet
 from .core.opensong import parse_set_xml, parse_song_xml, set_to_xml, song_to_xml, transpose_song
 from .core.plaintext import looks_like_chordpro, parse_plain_text, title_from_filename
@@ -19,7 +20,7 @@ from .render.payload import song_payload
 from .storage.base import LibraryStore, NotFound
 from .storage.folder import safe_filename
 
-Format = Literal["opensong", "chordpro", "pdf", "html"]
+Format = Literal["opensong", "chordpro", "pdf", "html", "text"]
 Mode = Literal["chords", "lyrics"]
 
 CHORDPRO_EXTS = {".cho", ".crd", ".chopro", ".chordpro", ".pro"}
@@ -73,13 +74,19 @@ def export_songs(
     numbered: bool = False,
     print_layout: bool = False,
 ) -> ExportFile:
-    """Export one or many songs. Many songs become a zip unless ``combine`` (PDF/HTML only)."""
+    """Export one or many songs. Many songs become a zip unless ``combine`` (PDF/HTML/text only)."""
     from .render.pdf import html_to_pdf
 
     if not items:
         raise ValueError("Nothing to export")
     single = len(items) == 1
     lyrics_tag = " (lyrics)" if mode == "lyrics" else ""
+
+    if fmt == "text" and (single or combine):
+        songs = [store.get_song(i.song_id) for i in items]
+        text = "\n\n".join(song_to_lyrics_text(s) for s in songs)
+        title = safe_filename(songs[0].title if single else name)
+        return ExportFile(f"{title}.txt", text.encode("utf-8"), "text/plain; charset=utf-8")
 
     if fmt in ("pdf", "html") and (single or combine):
         title = store.get_song(items[0].song_id).title if single else name
@@ -105,6 +112,8 @@ def export_songs(
             files.append((f"Songs/{base}" if not single else base, song_to_xml(song).encode("utf-8")))
         elif fmt == "chordpro":
             files.append((base + ".cho", song_to_chordpro(song).encode("utf-8")))
+        elif fmt == "text":
+            files.append((base + ".txt", song_to_lyrics_text(song).encode("utf-8")))
         elif fmt == "html":
             doc = _render_doc(store, [item], song.title, mode, False)
             files.append((base + lyrics_tag + ".html", doc.encode("utf-8")))

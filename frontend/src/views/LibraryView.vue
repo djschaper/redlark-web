@@ -241,14 +241,15 @@ async function exportSelected(all: boolean) {
           <option value="chordpro">ChordPro</option>
           <option value="pdf">PDF</option>
           <option value="html">Web page (HTML)</option>
+          <option value="text">Lyrics text</option>
         </select>
-        <template v-if="exportFormat === 'pdf' || exportFormat === 'html'">
-          <select v-model="exportMode" class="text-input">
-            <option value="chords">With chords</option>
-            <option value="lyrics">Lyrics only</option>
-          </select>
-          <label><input type="checkbox" v-model="combine" /> One file</label>
-        </template>
+        <select v-if="exportFormat === 'pdf' || exportFormat === 'html'" v-model="exportMode" class="text-input">
+          <option value="chords">With chords</option>
+          <option value="lyrics">Lyrics only</option>
+        </select>
+        <label v-if="exportFormat === 'pdf' || exportFormat === 'html' || exportFormat === 'text'">
+          <input type="checkbox" v-model="combine" /> One file
+        </label>
         <button class="btn" :disabled="exporting || !selected.size" @click="exportSelected(false)">
           Export {{ selected.size }} selected
         </button>
