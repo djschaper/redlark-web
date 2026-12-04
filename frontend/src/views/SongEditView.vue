@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, type SongInput } from '../lib/api'
 import { ALL_KEYS } from '../lib/chords'
+import Icon from '../components/Icon.vue'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
 
@@ -19,6 +20,7 @@ const format = ref<'opensong' | 'chordpro'>('opensong')
 const body = ref('')
 const saving = ref(false)
 const loaded = ref(!props.id)
+const seeding = ref(false)
 
 onMounted(async () => {
   if (!props.id) {
@@ -36,6 +38,31 @@ onMounted(async () => {
     app.fail(e)
   }
 })
+
+// New song: fill the form and editor from a lyrics/chord sheet (or ChordPro/OpenSong) file.
+async function seedFromFile(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  seeding.value = true
+  try {
+    const found = await api.parseSong(file)
+    const { lyrics, ...meta } = found
+    for (const [k, v] of Object.entries(meta) as [keyof typeof meta, string][]) {
+      if (v) form[k] = v
+    }
+    if (lyrics) {
+      body.value = lyrics
+      format.value = 'opensong'
+    }
+    app.notify(`Filled in from ${file.name}`)
+  } catch (err) {
+    app.fail(err)
+  } finally {
+    seeding.value = false
+  }
+}
 
 async function switchFormat(to: 'opensong' | 'chordpro') {
   if (to === format.value) return
@@ -81,7 +108,15 @@ async function remove() {
 <template>
   <div class="form-page">
     <div class="panel" v-if="loaded">
-      <h2>{{ id ? 'Edit song' : 'New song' }}</h2>
+      <div class="row edit-head">
+        <h2>{{ id ? 'Edit song' : 'New song' }}</h2>
+        <span style="flex: 1"></span>
+        <span v-if="seeding" class="mini-loader"></span>
+        <label v-if="!id" class="btn secondary" title="Fill in the song from a lyrics or chord sheet text file (e.g. from SongSelect), ChordPro or OpenSong file">
+          <Icon name="upload" /> Start from a file
+          <input type="file" hidden accept=".txt,.cho,.chordpro,.chopro,.pro,.crd,.xml,text/plain" @change="seedFromFile" />
+        </label>
+      </div>
       <div class="edit-grid">
         <div class="field wide"><label>Title</label><input v-model="form.title" class="text-input" required /></div>
         <div class="field wide"><label>Author</label><input v-model="form.author" class="text-input" /></div>
@@ -125,6 +160,14 @@ async function remove() {
 </template>
 
 <style>
+.edit-head h2 {
+  padding-bottom: 0;
+}
+
+.edit-head {
+  margin-bottom: 10px;
+}
+
 .edit-grid {
   display: grid;
   /* minmax(0, …): inputs have a default intrinsic width that would otherwise stop the columns shrinking. */

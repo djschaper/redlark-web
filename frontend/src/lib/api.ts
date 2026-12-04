@@ -147,6 +147,13 @@ export const api = {
   convert: (text: string, to: 'opensong' | 'chordpro') =>
     request<{ text: string }>('POST', '/api/convert', { text, to }).then((r) => r.text),
 
+  /** Read a lyrics/chord sheet, ChordPro or OpenSong file into editor fields (nothing is saved). */
+  parseSong: (file: File) => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    return request<Omit<SongInput, 'chordpro'>>('POST', '/api/parse-song', form)
+  },
+
   settings: () => request<LocalSettings>('GET', '/api/settings'),
   updateSettings: (data: Partial<LocalSettings>) => request<LocalSettings>('PATCH', '/api/settings', data),
 
@@ -164,7 +171,7 @@ export interface ImportPreview {
   items: {
     source: string
     kind: 'song' | 'set'
-    format: 'opensong' | 'chordpro'
+    format: 'opensong' | 'chordpro' | 'text'
     title: string
     existing_id: string | null
     error: string

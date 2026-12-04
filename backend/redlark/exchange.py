@@ -13,6 +13,7 @@ from typing import Literal
 from .core.chordpro import parse_chordpro, song_to_chordpro
 from .core.model import SetItem, Song, SongSet
 from .core.opensong import parse_set_xml, parse_song_xml, set_to_xml, song_to_xml, transpose_song
+from .core.plaintext import looks_like_chordpro, parse_plain_text, title_from_filename
 from .render.html_export import build_document
 from .render.payload import song_payload
 from .storage.base import LibraryStore, NotFound
@@ -162,7 +163,7 @@ def export_library(store: LibraryStore, fmt: Literal["opensong", "chordpro"], na
 class ImportCandidate:
     source: str  # file name inside the upload
     kind: Literal["song", "set"]
-    format: Literal["opensong", "chordpro"]
+    format: Literal["opensong", "chordpro", "text"]
     title: str
     existing_id: str | None = None
     error: str = ""
@@ -179,6 +180,20 @@ def _decode(content: bytes) -> str:
     return content.decode("utf-8", "replace")
 
 
+def song_from_text(text: str, filename: str) -> tuple[Literal["opensong", "chordpro", "text"], Song]:
+    """Read one song file's text: OpenSong XML, ChordPro, or a plain lyrics/chord sheet."""
+    stripped = text.lstrip()
+    if stripped.startswith("<") and re.search(r"<song[\s>]", stripped[:500]):
+        return "opensong", parse_song_xml(text.encode("utf-8"), PurePosixPath(filename).name)
+    if PurePosixPath(filename).suffix.lower() in CHORDPRO_EXTS or looks_like_chordpro(text):
+        return "chordpro", parse_chordpro(text, fallback_title=title_from_filename(filename))
+    return "text", parse_plain_text(text, filename)
+
+
+def song_from_file(filename: str, content: bytes) -> Song:
+    return song_from_text(_decode(content), filename)[1]
+
+
 def _classify(name: str, content: bytes) -> ImportCandidate | None:
     path = PurePosixPath(name.replace("\\", "/"))
     base = path.name
@@ -189,8 +204,8 @@ def _classify(name: str, content: bytes) -> ImportCandidate | None:
     stripped = text.lstrip()
     try:
         if suffix in CHORDPRO_EXTS or (suffix == ".txt" and not stripped.startswith("<")):
-            song = parse_chordpro(text, fallback_title=path.stem)
-            return ImportCandidate(name, "song", "chordpro", song.title, song=song)
+            fmt, song = song_from_text(text, base)
+            return ImportCandidate(name, "song", fmt, song.title, song=song)
         if stripped.startswith("<"):
             if re.search(r"<song[\s>]", stripped[:500]):
                 song = parse_song_xml(text.encode("utf-8"), base)

@@ -214,7 +214,7 @@ async function exportSelected(all: boolean) {
             <tr><th>Item</th><th>Format</th><th>Action</th></tr>
             <tr v-for="item in importPreview.items" :key="item.source">
               <td>{{ item.kind === 'set' ? 'Set: ' : '' }}{{ item.title }}<br /><small class="muted">{{ item.source }}</small></td>
-              <td>{{ item.format === 'chordpro' ? 'ChordPro' : 'OpenSong' }}</td>
+              <td>{{ { chordpro: 'ChordPro', opensong: 'OpenSong', text: 'Text' }[item.format] ?? item.format }}</td>
               <td>
                 <span v-if="item.error" class="error-text">{{ item.error }}</span>
                 <select v-else-if="item.existing_id" v-model="decisions[item.source]" class="text-input">

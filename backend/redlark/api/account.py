@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -357,3 +357,21 @@ def convert(data: ConvertIn):
         body = "\n".join(line for line in cho.splitlines() if not line.startswith("{title:"))
         return {"text": body.strip() + "\n"}
     return {"text": parse_chordpro(data.text).lyrics}
+
+
+@router.post("/parse-song")
+async def parse_song(file: UploadFile = File(...)):
+    """Read a song file (plain lyrics/chord sheet, ChordPro or OpenSong) to seed the new-song editor.
+
+    Nothing is saved: returns the metadata it found and the body as OpenSong lyrics text.
+    """
+    from ..exchange import song_from_file
+
+    content = await file.read()
+    if len(content) > 1_000_000:
+        raise HTTPException(413, "That file is too big to be a song")
+    try:
+        song = song_from_file(file.filename or "", content)
+    except Exception as exc:
+        raise HTTPException(400, f"Could not read that file: {exc}")
+    return {**song.meta(), "lyrics": song.lyrics}
