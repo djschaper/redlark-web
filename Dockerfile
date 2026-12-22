@@ -27,6 +27,7 @@ ENV REDLARK_MODE=server \
     REDLARK_COOKIE_SECURE=true \
     PORT=8000
 EXPOSE 8000
-RUN useradd --create-home redlark && chown -R redlark /app /ms-playwright
+# /data holds the SQLite database when REDLARK_DATABASE_URL points there (see deploy/lightsail).
+RUN useradd --create-home redlark && mkdir -p /data && chown -R redlark /app /ms-playwright /data
 USER redlark
 CMD ["sh", "-c", "uv run --no-sync redlark migrate && uv run --no-sync uvicorn redlark.app:create_app --factory --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]

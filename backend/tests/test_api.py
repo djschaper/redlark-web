@@ -126,3 +126,49 @@ def test_server_auth_and_roles(tmp_path):
     stranger = TestClient(app)
     stranger.post("/api/auth/signup", json={"email": "c@x.org", "password": "password3"})
     assert stranger.get(f"/api/libraries/{lib['id']}/songs").status_code == 404
+
+
+def test_set_password_signs_out_and_enforces_length(tmp_path):
+    from redlark.auth import set_password
+    from redlark.db.session import make_engine, make_sessionmaker
+
+    url = f"sqlite:///{tmp_path / 's.db'}"
+    app = create_app(Settings(mode="server", database_url=url, allow_signup=True))
+    c = TestClient(app)
+    assert c.post("/api/auth/signup", json={"email": "a@x.org", "password": "password1"}).status_code == 201
+    assert c.get("/api/libraries").status_code == 200
+
+    sessions = make_sessionmaker(make_engine(url))
+    with sessions() as db:
+        with pytest.raises(ValueError):
+            set_password(db, "a@x.org", "short")
+        set_password(db, "A@x.org", "a much longer password")
+        db.commit()
+
+    assert c.get("/api/libraries").status_code == 401  # old session ended
+    fresh = TestClient(app)
+    assert fresh.post("/api/auth/login", json={"email": "a@x.org", "password": "password1"}).status_code == 401
+    assert (
+        fresh.post("/api/auth/login", json={"email": "a@x.org", "password": "a much longer password"}).status_code
+        == 200
+    )
+
+
+def test_migrate_adopts_database_made_without_migrations(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from redlark.cli import app as cli
+    from redlark.config import get_settings
+    from redlark.db.session import create_all, make_engine
+
+    url = f"sqlite:///{tmp_path / 'served.db'}"
+    create_all(make_engine(url))  # what `redlark serve` does on SQLite
+    monkeypatch.setenv("REDLARK_DATABASE_URL", url)
+    get_settings.cache_clear()
+    try:
+        runner = CliRunner()
+        assert runner.invoke(cli, ["migrate"]).exit_code == 1
+        assert runner.invoke(cli, ["migrate", "--adopt-existing"]).exit_code == 0
+        assert runner.invoke(cli, ["migrate"]).exit_code == 0
+    finally:
+        get_settings.cache_clear()

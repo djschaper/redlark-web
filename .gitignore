@@ -19,3 +19,8 @@ build/pyinstaller/
 .claude/launch.json
 .devdata/
 backend/dist/
+
+# Lightsail deploy: server-only settings and local backup copies
+deploy/lightsail/.env
+deploy/lightsail/backups/
+deploy/lightsail/backup.log

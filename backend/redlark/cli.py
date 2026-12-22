@@ -162,13 +162,39 @@ def import_cmd(
 
 
 @app.command()
-def migrate() -> None:
-    """Apply database migrations (hosted Postgres)."""
+def migrate(
+    adopt_existing: bool = typer.Option(
+        False,
+        "--adopt-existing",
+        help="Mark a database whose tables were made without migrations (e.g. by `redlark serve` on SQLite) "
+        "as up to date. Only for a database made by this version's models.",
+    ),
+) -> None:
+    """Apply database migrations (REDLARK_DATABASE_URL, Postgres or SQLite)."""
     from alembic import command
     from alembic.config import Config
+    from sqlalchemy import inspect
+
+    from .config import get_settings
+    from .db.session import make_engine
 
     cfg = Config(str(Path(__file__).resolve().parent / "db" / "alembic.ini"))
     cfg.set_main_option("script_location", str(Path(__file__).resolve().parent / "db" / "migrations"))
+
+    engine = make_engine(get_settings().database_url)
+    tables = set(inspect(engine).get_table_names())
+    engine.dispose()
+    if "users" in tables and "alembic_version" not in tables:
+        if not adopt_existing:
+            typer.echo(
+                "This database already has tables but no migration history. If it was made by `redlark serve` "
+                "on SQLite with this version, run `redlark migrate --adopt-existing` once.",
+                err=True,
+            )
+            raise typer.Exit(1)
+        command.stamp(cfg, "head")
+        typer.echo("Existing database marked as up to date")
+        return
     command.upgrade(cfg, "head")
     typer.echo("Database is up to date")
 
@@ -197,6 +223,26 @@ def create_user_cmd(
             db.add(Membership(user_id=user.id, library_id=lib.id, role="owner"))
         db.commit()
     typer.echo(f"Created {email}")
+
+
+@app.command("set-password")
+def set_password_cmd(
+    email: str,
+    password: str = typer.Option(..., prompt=True, hide_input=True, confirmation_prompt=True),
+) -> None:
+    """Set a new password for a user in the hosted database and sign them out everywhere."""
+    from .auth import set_password
+    from .config import get_settings
+    from .db.session import make_engine, make_sessionmaker
+
+    sessions = make_sessionmaker(make_engine(get_settings().database_url))
+    with sessions() as db:
+        try:
+            set_password(db, email, password)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc))
+        db.commit()
+    typer.echo(f"Password updated for {email}")
 
 
 @app.command("upload-library")
