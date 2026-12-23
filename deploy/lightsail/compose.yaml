@@ -1,0 +1,36 @@
+# Hosted Redlark on one small server (Amazon Lightsail): the app on SQLite, with Caddy in front for HTTPS.
+# Run from this folder on the server:  docker compose up -d
+# Settings come from .env next to this file (copy .env.example). Step-by-step setup: README.md.
+services:
+  app:
+    image: ${REDLARK_IMAGE:-ghcr.io/djschaper/redlark-web:latest}
+    restart: unless-stopped
+    environment:
+      REDLARK_DATABASE_URL: sqlite:////data/redlark.db
+      REDLARK_COOKIE_SECURE: "true"
+      REDLARK_ALLOW_SIGNUP: "false"
+    volumes:
+      - redlark-data:/data
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      REDLARK_HOST: ${REDLARK_HOST:?Set REDLARK_HOST in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+volumes:
+  redlark-data:
+  caddy-data:
+  caddy-config:

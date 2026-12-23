@@ -1,0 +1,5 @@
+# Caddy gets and renews the HTTPS certificate for REDLARK_HOST by itself.
+{$REDLARK_HOST} {
+	encode zstd gzip
+	reverse_proxy app:8000
+}

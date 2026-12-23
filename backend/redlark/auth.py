@@ -39,6 +39,20 @@ def create_user(db: Session, email: str, password: str, name: str = "", is_admin
     return user
 
 
+def set_password(db: Session, email: str, password: str) -> User:
+    """Replace a user's password and sign out all of their sessions."""
+    email = email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        raise ValueError(f"No user with email {email}")
+    if len(password) < 8:
+        raise ValueError("Password must be at least 8 characters")
+    user.password_hash = hash_password(password)
+    db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    db.flush()
+    return user
+
+
 def authenticate(db: Session, email: str, password: str) -> User | None:
     user = db.scalar(select(User).where(User.email == email.strip().lower()))
     if user and verify_password(user.password_hash, password):
