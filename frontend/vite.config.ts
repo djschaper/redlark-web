@@ -1,10 +1,50 @@
 /// <reference types="vitest/config" />
 import vue from '@vitejs/plugin-vue'
-import { defineConfig } from 'vite'
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { defineConfig, type Plugin } from 'vite'
+
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
+
+/**
+ * Writes sw.js (from pwa/sw.js) into the build with the list of files the installed app needs
+ * offline, and a version that changes whenever any of them does, so phones pick up each new build.
+ */
+function serviceWorker(): Plugin {
+  return {
+    name: 'redlark-service-worker',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      const template = readFileSync(here('./pwa/sw.js'), 'utf8')
+      const hash = createHash('sha256').update(template)
+      const built = Object.keys(bundle)
+        .filter((name) => !name.endsWith('.map'))
+        .sort()
+      for (const name of built) {
+        const item = bundle[name]
+        hash.update(name).update(item.type === 'chunk' ? item.code : item.source)
+      }
+      const publicDir = here('./public')
+      const copied = readdirSync(publicDir)
+        .filter((name) => !name.startsWith('.'))
+        .sort()
+      for (const name of copied) hash.update(name).update(readFileSync(`${publicDir}/${name}`))
+      const files = [...new Set(['index.html', ...built, ...copied])]
+      const version = hash.digest('hex').slice(0, 12)
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sw.js',
+        source: template.replace('__REDLARK_BUILD__', JSON.stringify({ version, files })),
+      })
+    },
+  }
+}
 
 // Main single-page app. Built into the Python package so FastAPI serves it.
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [vue(), serviceWorker()],
   build: {
     outDir: '../backend/redlark/static',
     emptyOutDir: true,

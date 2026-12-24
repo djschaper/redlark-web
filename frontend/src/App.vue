@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref, watchEffect } from 'vue'
+import { computed, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import InstallDialog from './components/InstallDialog.vue'
+import Icon from './components/Icon.vue'
 import NavHeader from './components/NavHeader.vue'
 import { desktop } from './lib/desktop'
+import { installDialogOpen, installed } from './lib/install'
 import { useAppStore } from './stores/app'
+import { useOfflineStore } from './stores/offline'
 
 const app = useAppStore()
+const offline = useOfflineStore()
 const route = useRoute()
 const router = useRouter()
 const ready = ref(false)
@@ -26,6 +31,7 @@ onMounted(async () => {
   } finally {
     ready.value = true
   }
+  offline.start()
   // Desktop app: tell the user about new releases.
   const shell = await desktop()
   const update = shell ? await shell.update_info() : null
@@ -34,6 +40,50 @@ onMounted(async () => {
     updateUrl.value = update.url
   }
 })
+
+// Signing in saves the upcoming sets on this device; signing out removes everything saved.
+watch(
+  () => app.user?.id,
+  (id, old) => {
+    if (id && id !== old) offline.refresh(true)
+    else if (!id && old) offline.clear()
+  },
+)
+
+// Phones in a browser tab get a one-time hint to install Redlark (it then works offline).
+const LS_HINT = 'redlark.installHint'
+const hintDismissed = ref(
+  (() => {
+    try {
+      return localStorage.getItem(LS_HINT) === 'dismissed'
+    } catch {
+      return false
+    }
+  })(),
+)
+const phone = window.matchMedia('(pointer: coarse) and (max-width: 900px)').matches
+const showInstallHint = computed(
+  () => phone && !installed.value && !hintDismissed.value && !!app.user && !app.isLocal && offline.supported && route.name !== 'login',
+)
+function dismissHint() {
+  hintDismissed.value = true
+  try {
+    localStorage.setItem(LS_HINT, 'dismissed')
+  } catch {
+    /* private mode */
+  }
+}
+const closeInstall = () => (installDialogOpen.value = false)
+function openInstall() {
+  dismissHint()
+  installDialogOpen.value = true
+}
+
+const offlineText = computed(() =>
+  offline.online
+    ? "Can't reach Redlark right now. Showing the sets and songs saved on this device."
+    : "You're offline. Showing the sets and songs saved on this device.",
+)
 
 const updateUrl = ref('')
 const updateVersion = ref('')
@@ -52,6 +102,14 @@ async function openUpdate() {
       <a href="#" @click.prevent="openUpdate">Download</a>
       <button aria-label="Dismiss" @click="updateUrl = ''">×</button>
     </div>
+    <div v-if="offline.showingSaved && app.user && !app.isLocal" class="offline-banner" role="status">
+      <Icon name="cloudArrowDown" /> {{ offlineText }}
+    </div>
+    <div v-else-if="showInstallHint" class="update-banner install-hint">
+      Install Redlark to open your sets with no signal.
+      <a href="#" @click.prevent="openInstall">How</a>
+      <button aria-label="Dismiss" @click="dismissHint">×</button>
+    </div>
     <main class="page-content">
       <div v-if="!ready" class="loader"></div>
       <div v-else-if="error" class="panel" style="margin: auto">
@@ -60,6 +118,7 @@ async function openUpdate() {
       </div>
       <RouterView v-else />
     </main>
+    <InstallDialog v-if="installDialogOpen" @close="closeInstall" />
     <div v-if="app.toast" class="toast" :class="{ error: app.toast.error }" @click="app.toast = null">
       {{ app.toast.text }}
     </div>
@@ -67,6 +126,20 @@ async function openUpdate() {
 </template>
 
 <style>
+.offline-banner {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  border-bottom: 1px solid var(--border);
+  padding: 7px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.offline-banner .icon {
+  flex: none;
+}
 .update-banner {
   background: var(--accent-soft);
   color: var(--accent-text);

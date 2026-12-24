@@ -11,6 +11,25 @@ import type {
   Theme,
   ViewMode,
 } from './types'
+import { FROM_DEVICE_HEADER, SOURCE_EVENT } from './offline'
+
+/** Shown when a request can't reach the server at all (no signal, or the server is down). */
+export const OFFLINE_MESSAGE = "You're offline. Changes can't be saved until you're back online."
+
+/** fetch, with a plain message when there's no connection, and word to the page of where the answer came from. */
+async function send(url: string, init: RequestInit): Promise<Response> {
+  let res: Response
+  try {
+    res = await fetch(url, init)
+  } catch {
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(SOURCE_EVENT, { detail: true }))
+    throw new ApiError(0, OFFLINE_MESSAGE)
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(SOURCE_EVENT, { detail: res.headers.has(FROM_DEVICE_HEADER) }))
+  }
+  return res
+}
 
 export class ApiError extends Error {
   status: number
@@ -28,7 +47,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     init.body = JSON.stringify(body)
     ;(init.headers as Record<string, string>)['content-type'] = 'application/json'
   }
-  const res = await fetch(url, init)
+  const res = await send(url, init)
   if (!res.ok) {
     let detail = res.statusText
     try {
@@ -86,7 +105,7 @@ async function download(method: string, url: string, body?: unknown): Promise<Do
     init.body = JSON.stringify(body)
     init.headers = { 'content-type': 'application/json' }
   }
-  const res = await fetch(url, init)
+  const res = await send(url, init)
   if (!res.ok) {
     let detail = res.statusText
     try {

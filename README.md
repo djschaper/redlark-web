@@ -28,6 +28,11 @@ listed so you can choose which version to keep. Deletions are not synced.
   **PDF** (chords or lyrics only) or a **self-contained HTML** page (with its own key selector)
 - Song editor (OpenSong or ChordPro syntax)
 - Phone-friendly layout: below 900px the Songs / Set / Preview panels become tabs
+- **Installable app with offline sets** (the website): add Redlark to a phone's home screen (or
+  install it from Chrome / Edge) and it opens in its own window. It keeps the next four dated sets,
+  last week's set, their songs and sheet music PDFs on the device (recordings too, if turned on in
+  Settings), so they open with no signal. Changes still need a connection. See
+  [Offline use](#offline-use-the-website).
 
 ## Layout
 
@@ -89,6 +94,28 @@ redlark upload-library OPENSONG_FOLDER LIBRARY_ID   # bulk copy into a hosted li
 ```
 
 `LIBRARY` is an OpenSong folder or a `.db` file.
+
+## Offline use (the website)
+
+The built app has a service worker, `frontend/pwa/sw.js`, which the `redlark-service-worker`
+plugin in `frontend/vite.config.ts` writes into the build as `sw.js` with the list of files to
+keep (so no extra packages). It is registered by `src/stores/offline.ts` in server mode only (the
+desktop app removes any it finds) and never in `npm run dev`.
+
+- **App files** are saved when the worker installs; each build gets a new version.
+- **Reads** (`GET /api/info`, libraries, songs, sets, tags) go to the server first and fall back
+  to the device's copy when there's no connection, or after 4 seconds on a slow one. Answers from
+  the device carry `x-redlark-offline: 1`, which shows the offline notice.
+- **Saving ahead**: while online (on opening the app, coming back online, at most every 10
+  minutes) the page saves the sets picked by `src/lib/upcoming.ts` and every song in them, plus
+  their PDFs, and recordings when Settings says so. Settings → Offline lists them.
+- **Changes** always go to the server; with no connection they fail with a plain message.
+- Logging out, or signing in as someone else, removes everything saved on the device.
+
+iPhones install from Safari's **Share → Add to Home Screen** (the app shows these steps). Safari
+may clear a web app's saved data if it isn't opened for a few weeks; opening it with signal
+saves the sets again. The `Offline screenshots` check (`backend/scripts/offline_screenshots.py`)
+installs the app in Chromium, stops the server and checks that sets and songs still open.
 
 ## Configuration (environment, prefix `REDLARK_`)
 

@@ -2,6 +2,7 @@ import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import App from './App.vue'
+import { listenForInstall } from './lib/install'
 import '@fontsource-variable/inter'
 import './styles/main.css'
 import HomeView from './views/HomeView.vue'
@@ -19,5 +20,8 @@ const router = createRouter({
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
+
+// Before anything else, so the browser's offer to install isn't missed.
+listenForInstall()
 
 createApp(App).use(createPinia()).use(router).mount('#app')

@@ -1,11 +1,31 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { api, type LocalSettings, type SyncPreview } from '../lib/api'
 import type { LibraryInfo } from '../lib/types'
 import { desktop } from '../lib/desktop'
+import Icon from '../components/Icon.vue'
+import { installDialogOpen, installed } from '../lib/install'
+import { formatBytes } from '../lib/offline'
 import { useAppStore } from '../stores/app'
+import { useOfflineStore } from '../stores/offline'
 
 const app = useAppStore()
+const offline = useOfflineStore()
+
+// What's kept on this device for offline use (the hosted app only).
+const savedAt = computed(() => (offline.saved ? new Date(offline.saved.at).toLocaleString() : ''))
+const storageText = computed(() =>
+  offline.storage && offline.storage.usage ? `Using ${formatBytes(offline.storage.usage)} on this device` : '',
+)
+const showLibraryNames = computed(() => new Set((offline.saved?.sets ?? []).map((s) => s.libraryId)).size > 1)
+
+const openInstall = () => (installDialogOpen.value = true)
+
+async function clearOffline() {
+  if (!confirm('Remove the sets, songs and files saved on this device? Redlark saves them again next time it has signal.')) return
+  await offline.clear()
+  app.notify('Removed from this device')
+}
 const settings = ref<LocalSettings | null>(null)
 
 // New local library form
@@ -26,6 +46,7 @@ const resolutions = ref<Record<string, string>>({})
 
 const isDesktop = ref(false)
 onMounted(async () => {
+  offline.loadStorage()
   await load()
   isDesktop.value = !!(await desktop())
 })
@@ -176,6 +197,42 @@ async function openWebsite() {
       </div>
       <div class="row"><button class="btn" @click="savePrefs">Save</button></div>
 
+      <template v-if="!app.isLocal && offline.supported">
+        <h3 id="offline-settings">Offline</h3>
+        <p class="muted offline-intro">
+          Redlark keeps your next few sets, last week's set, their songs and sheet music on this device, so they
+          open with no signal.
+          <template v-if="!installed">
+            <a href="#" @click.prevent="openInstall">Install the app</a> to open them from your home screen.
+          </template>
+        </p>
+        <ul v-if="offline.saved?.sets.length" class="offline-sets">
+          <li v-for="s in offline.saved.sets" :key="s.libraryId + '/' + s.id">
+            <span class="saved-check"><Icon name="circleCheck" /></span>
+            <span class="offline-set-name">{{ s.name }}</span>
+            <span class="muted">
+              {{ s.songs }} song{{ s.songs === 1 ? '' : 's' }}<template v-if="showLibraryNames"> · {{ s.libraryName }}</template>
+            </span>
+          </li>
+        </ul>
+        <p v-else-if="!offline.saving" class="muted">Nothing is saved on this device yet.</p>
+        <label class="row keep-recordings">
+          <input type="checkbox" :checked="offline.keepRecordings" @change="offline.setKeepRecordings(($event.target as HTMLInputElement).checked)" />
+          Also keep recordings (audio files can be large)
+        </label>
+        <div class="row">
+          <button class="btn secondary small" :disabled="offline.saving || !offline.online" @click="offline.refresh(true)">
+            <span v-if="offline.saving" class="mini-loader"></span> {{ offline.saving ? 'Saving…' : 'Save now' }}
+          </button>
+          <button class="btn secondary small" :disabled="offline.saving || !offline.saved" @click="clearOffline">Remove from this device</button>
+        </div>
+        <small class="muted">
+          <template v-if="savedAt">Last saved {{ savedAt }}<template v-if="offline.saved?.files">, with {{ offline.saved.files }} file{{ offline.saved.files === 1 ? '' : 's' }}</template>. </template>
+          {{ storageText }}
+        </small>
+        <p v-if="offline.lastError" class="error-text"><small>{{ offline.lastError }}</small></p>
+      </template>
+
       <template v-if="app.isLocal && settings">
         <h3>Libraries on this computer</h3>
         <table class="data">
@@ -297,6 +354,38 @@ async function openWebsite() {
   font-size: 16px;
   font-weight: 600;
   margin: 0 0 8px;
+}
+
+.offline-intro {
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+.offline-sets {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.offline-sets li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+}
+.offline-sets li + li {
+  border-top: 1px solid var(--border);
+}
+.offline-set-name {
+  flex: 1;
+  font-weight: 500;
+}
+.saved-check {
+  color: var(--accent);
+  display: inline-flex;
+}
+.keep-recordings {
+  margin-bottom: 10px;
 }
 
 @media (max-width: 700px) {
