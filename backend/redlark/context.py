@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .auth import membership_role
 from .config import Settings
-from .db.models import Library, Membership, User
+from .db.models import Library, Membership, Organization, OrgLibrary, OrgMember, User
 from .db.session import create_all, make_engine, make_sessionmaker
 from .local_settings import LocalLibrary, LocalSettingsStore
 from .storage.attachments import AttachmentConfig
@@ -27,6 +27,8 @@ class LibraryInfo:
     role: str  # viewer | editor | owner
     kind: str  # sql | folder | sqlite
     path: str = ""
+    org_id: str = ""
+    org_name: str = ""
 
 
 class AppContext:
@@ -87,16 +89,29 @@ class AppContext:
             return [LibraryInfo(lib.id, lib.name, "owner", lib.kind, lib.path) for lib in self.local.load().libraries]
         assert self.sessions and user
         with self.sessions() as db:
+            orgs = {o.id: o.name for o in db.scalars(select(Organization))}
+            lib_org = dict(db.execute(select(OrgLibrary.library_id, OrgLibrary.org_id)).all())
+
+            def info(lib: Library, role: str) -> LibraryInfo:
+                org_id = lib_org.get(lib.id, "")
+                return LibraryInfo(lib.id, lib.name, role, "sql", org_id=org_id, org_name=orgs.get(org_id, ""))
+
             if user.is_admin:
                 libs = db.scalars(select(Library).order_by(Library.name)).all()
-                return [LibraryInfo(lib.id, lib.name, "owner", "sql") for lib in libs]
-            rows = db.execute(
-                select(Library, Membership.role)
-                .join(Membership, Membership.library_id == Library.id)
-                .where(Membership.user_id == user.id)
-                .order_by(Library.name)
+                return [info(lib, "owner") for lib in libs]
+            roles: dict[str, str] = {}
+            admin_orgs = db.scalars(
+                select(OrgMember.org_id).where(OrgMember.user_id == user.id, OrgMember.role.in_(("admin", "owner")))
             ).all()
-            return [LibraryInfo(lib.id, lib.name, role, "sql") for lib, role in rows]
+            for lib_id, org_id in lib_org.items():
+                if org_id in admin_orgs:
+                    roles[lib_id] = "owner"
+            for lib_id, role in db.execute(
+                select(Membership.library_id, Membership.role).where(Membership.user_id == user.id)
+            ).all():
+                roles.setdefault(lib_id, role)
+            libs = db.scalars(select(Library).where(Library.id.in_(list(roles))).order_by(Library.name)).all()
+            return [info(lib, roles[lib.id]) for lib in libs]
 
     def store_for(self, library_id: str, user: User | None) -> tuple[LibraryStore, str] | None:
         """Return (store, role) or None if the library doesn't exist / isn't accessible."""

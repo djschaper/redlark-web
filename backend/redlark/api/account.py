@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, 
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from .. import __version__
+from .. import __version__, orgs
 from ..auth import (
     SESSION_COOKIE,
     authenticate,
@@ -20,7 +20,7 @@ from ..auth import (
     start_session,
 )
 from ..context import AppContext
-from ..db.models import ROLES, Library, Membership, User
+from ..db.models import ROLES, Library, Membership, Organization, User
 from ..local_settings import LocalLibrary, LocalSettings
 from .deps import current_user, get_ctx, optional_user, session_token
 
@@ -44,7 +44,9 @@ def info(ctx: AppContext = Depends(get_ctx), user: User | None = Depends(optiona
     if ctx.mode == "local":
         assert ctx.local
         s = ctx.local.load()
-        out.update(display_mode=s.display_mode, theme=s.theme, default_view=s.default_view, active_library=s.active_library)
+        out.update(
+            display_mode=s.display_mode, theme=s.theme, default_view=s.default_view, active_library=s.active_library
+        )
     return out
 
 
@@ -102,10 +104,8 @@ def signup(data: SignupIn, response: Response, ctx: AppContext = Depends(get_ctx
             user = create_user(db, data.email, data.password, data.name)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
-        lib = Library(name=data.library_name or f"{user.name}'s library")
-        db.add(lib)
-        db.flush()
-        db.add(Membership(user_id=user.id, library_id=lib.id, role="owner"))
+        org = orgs.create_org(db, f"{user.name}'s organization", user)
+        orgs.create_library(db, org.id, data.library_name or f"{user.name}'s library", user)
         db.commit()
         sess = start_session(db, user, ctx.settings.session_days)
         _set_cookie(response, ctx, sess.token)
@@ -135,6 +135,8 @@ class LibraryIn(BaseModel):
     kind: Literal["folder", "sqlite"] = "sqlite"
     path: str = ""
     set_song_path: str = "/"
+    # Server mode: the organization to create it in (default: the first one you administer).
+    org_id: str = ""
 
 
 @router.post("/libraries", status_code=201)
@@ -156,12 +158,15 @@ def create_library(data: LibraryIn, ctx: AppContext = Depends(get_ctx), user: Us
         return {"id": lib.id, "name": lib.name, "role": "owner", "kind": lib.kind, "path": lib.path}
     assert ctx.sessions and user
     with ctx.sessions() as db:
-        lib = Library(name=data.name)
-        db.add(lib)
-        db.flush()
-        db.add(Membership(user_id=user.id, library_id=lib.id, role="owner"))
+        if data.org_id:
+            org = db.get(Organization, data.org_id)
+            if org is None or not orgs.org_role_at_least(orgs.org_role(db, user, org.id), "admin"):
+                raise HTTPException(403, "Only organization admins can add libraries to it")
+        else:
+            org = orgs.default_org(db, user) or orgs.create_org(db, f"{user.name}'s organization", user)
+        lib = orgs.create_library(db, org.id, data.name, user)
         db.commit()
-        return {"id": lib.id, "name": lib.name, "role": "owner", "kind": "sql"}
+        return {"id": lib.id, "name": lib.name, "role": "owner", "kind": "sql", "org_id": org.id, "org_name": org.name}
 
 
 class LibraryPatch(BaseModel):
@@ -268,6 +273,10 @@ def add_member(
                 member = create_user(db, data.email, data.password, data.name)
             except ValueError as exc:
                 raise HTTPException(400, str(exc))
+        org_id = orgs.library_org_id(db, library_id)
+        if org_id:
+            # Library members are always members of the library's organization.
+            orgs.add_org_member(db, org_id, member, "member", keep_higher=True)
         m = db.scalar(select(Membership).where(Membership.user_id == member.id, Membership.library_id == library_id))
         if m is None:
             db.add(Membership(user_id=member.id, library_id=library_id, role=data.role))
