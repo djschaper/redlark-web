@@ -26,11 +26,11 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
         <span class="spacer"></span>
         <button class="dark-button" aria-label="Close" @click="emit('close')"><Icon name="xmark" /></button>
       </h2>
-      <p v-if="installed">You're using the installed app. Upcoming sets are kept on this device, so they open with no signal.</p>
+      <p v-if="installed">You're using the installed app. Your songs and recent sets are kept on this device, so they open with no signal.</p>
       <template v-else>
         <p>
-          Redlark opens from your home screen like any other app, and keeps your upcoming sets on the device so
-          they open with no signal.
+          Redlark opens from your home screen like any other app, and keeps your songs and recent sets on the
+          device so they open with no signal.
         </p>
         <button v-if="canPrompt" class="btn install-now" @click="install"><Icon name="download" /> Install</button>
         <ol v-else-if="platform === 'ios'" class="install-steps">

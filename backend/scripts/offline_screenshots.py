@@ -1,8 +1,9 @@
 """Take screenshots of installing Redlark and using it offline, for pull request review.
 
 Starts the hosted app (server mode, a throwaway SQLite database) with sample songs and sets,
-signs in on a phone and a computer so the app saves the upcoming sets on the device, then
-stops the server and captures the sets and songs as they open with no connection. Uses
+signs in on a phone and a computer so the app saves every song and the newest sets on the
+device, then stops the server and captures the sets and songs as they open with no connection
+(including a song that's in no set). Uses
 Playwright's Chromium; the frontend must be built first (``npm run build`` in frontend/).
 
     uv run playwright install chromium
@@ -54,6 +55,13 @@ SONGS = [
         "Robert Robinson",
         "D",
         "[V1]\n.D                 G       D\n Come, Thou Fount of every blessing\n",
+    ),
+    # In no set: offline, it opens because every song is saved.
+    (
+        "Fairest Lord Jesus",
+        "Silesian folk hymn",
+        "D",
+        "[V1]\n.D        A     D\n Fairest Lord Jesus, Ruler of all nature\n",
     ),
 ]
 
@@ -183,7 +191,7 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
         page.get_by_label("Password").fill(PASSWORD)
         page.keyboard.press("Enter")
         page.wait_for_url(lambda u: "/login" not in u)
-        # The service worker is installed and in charge of the page, and the upcoming sets are saved.
+        # The service worker is installed and in charge of the page, and the songs and sets are saved.
         wait_until(
             page,
             """async () => {
@@ -192,7 +200,7 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
                 return !!reg?.active && keys.some((k) => k.startsWith('redlark-shell-'))
                     && !!localStorage.getItem('redlark.offline.saved')
             }""",
-            "the service worker to install and the upcoming sets to be saved",
+            "the service worker to install and the songs and sets to be saved",
         )
         page.reload()
         wait_until(page, "() => !!navigator.serviceWorker.controller", "the service worker to take over the page")
@@ -252,6 +260,13 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
         open_set_and_song(dk, mobile=False)
         dk.get_by_text("Can't reach Redlark right now").wait_for()
         snap(dk, "offline-desktop-set.png", "Computer with the server unreachable: set and song from the device")
+        dk.locator("#songs .song-title-container", has_text="Fairest Lord Jesus").first.click()
+        dk.locator("#preview").get_by_text("Fairest Lord Jesus").first.wait_for(timeout=15_000)
+        snap(
+            dk,
+            "offline-desktop-any-song.png",
+            "Computer offline: a song that's in no set opens too (every song is saved)",
+        )
 
         phone.close()
         desktop.close()

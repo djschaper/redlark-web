@@ -41,7 +41,7 @@ onMounted(async () => {
   }
 })
 
-// Signing in saves the upcoming sets on this device; signing out removes everything saved.
+// Signing in saves the songs and newest sets on this device; signing out removes everything saved.
 watch(
   () => app.user?.id,
   (id, old) => {

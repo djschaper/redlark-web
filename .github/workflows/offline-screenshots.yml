@@ -18,7 +18,7 @@ on:
       - frontend/src/lib/api.ts
       - frontend/src/lib/install.ts
       - frontend/src/lib/offline.ts
-      - frontend/src/lib/upcoming.ts
+      - backend/redlark/api/library.py
       - frontend/src/stores/offline.ts
       - frontend/src/components/InstallDialog.vue
       - backend/redlark/app.py

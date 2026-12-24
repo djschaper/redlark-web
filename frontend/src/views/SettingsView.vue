@@ -17,6 +17,9 @@ const savedAt = computed(() => (offline.saved ? new Date(offline.saved.at).toLoc
 const storageText = computed(() =>
   offline.storage && offline.storage.usage ? `Using ${formatBytes(offline.storage.usage)} on this device` : '',
 )
+// The newest few sets, so a list of 50 doesn't fill the page.
+const shownSets = computed(() => (offline.saved?.sets ?? []).slice(0, 5))
+const moreSets = computed(() => Math.max(0, (offline.saved?.sets.length ?? 0) - shownSets.value.length))
 const showLibraryNames = computed(() => new Set((offline.saved?.sets ?? []).map((s) => s.libraryId)).size > 1)
 
 const openInstall = () => (installDialogOpen.value = true)
@@ -200,20 +203,26 @@ async function openWebsite() {
       <template v-if="!app.isLocal && offline.supported">
         <h3 id="offline-settings">Offline</h3>
         <p class="muted offline-intro">
-          Redlark keeps your next few sets, last week's set, their songs and sheet music on this device, so they
-          open with no signal.
+          Redlark keeps every song in your library and your 50 newest sets on this device, with the sheet music
+          for the songs in those sets, so they open with no signal.
           <template v-if="!installed">
             <a href="#" @click.prevent="openInstall">Install the app</a> to open them from your home screen.
           </template>
         </p>
         <ul v-if="offline.saved?.sets.length" class="offline-sets">
-          <li v-for="s in offline.saved.sets" :key="s.libraryId + '/' + s.id">
+          <li class="offline-songs">
+            <span class="saved-check"><Icon name="circleCheck" /></span>
+            <span class="offline-set-name">All songs</span>
+            <span class="muted">{{ offline.saved.songs ?? 0 }} song{{ offline.saved.songs === 1 ? '' : 's' }}</span>
+          </li>
+          <li v-for="s in shownSets" :key="s.libraryId + '/' + s.id">
             <span class="saved-check"><Icon name="circleCheck" /></span>
             <span class="offline-set-name">{{ s.name }}</span>
             <span class="muted">
               {{ s.songs }} song{{ s.songs === 1 ? '' : 's' }}<template v-if="showLibraryNames"> · {{ s.libraryName }}</template>
             </span>
           </li>
+          <li v-if="moreSets" class="muted">and {{ moreSets }} more set{{ moreSets === 1 ? '' : 's' }}</li>
         </ul>
         <p v-else-if="!offline.saving" class="muted">Nothing is saved on this device yet.</p>
         <label class="row keep-recordings">

@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 import {
   API_CACHE,
   FILES_CACHE,
+  FROM_DEVICE_HEADER,
   SOURCE_EVENT,
   askToKeepStorage,
   clearOfflineData,
@@ -18,12 +19,14 @@ import {
   type StorageUse,
 } from '../lib/offline'
 import type { AppInfo, LibraryInfo, SetSummary, SongPayload, SongSetData, SongSummary } from '../lib/types'
-import { localToday, pickOfflineSets } from '../lib/upcoming'
 import { useAppStore } from './app'
 
 const LS_USER = 'redlark.offline.user'
 const LS_SAVED = 'redlark.offline.saved'
 const LS_RECORDINGS = 'redlark.offline.recordings'
+const LS_LIBRARIES = 'redlark.offline.libraries'
+// The newest sets kept on the device (with every song in the library).
+const OFFLINE_SETS = 50
 // Saving again when the app is opened or comes back online, at most this often.
 const REFRESH_EVERY_MS = 10 * 60 * 1000
 
@@ -38,7 +41,72 @@ export interface SavedSet {
 interface SavedState {
   at: string
   sets: SavedSet[]
+  songs: number
   files: number
+}
+
+/** What was saved for one library, so a check that finds nothing changed (304) can skip the download. */
+interface LibrarySaved {
+  etag: string
+  probe: string // one saved song's address, to tell whether the browser has since cleared the saved copies
+  sets: SavedSet[]
+  songs: number
+  pdfs: string[] // sheet music of the songs in the saved sets
+  recordings: string[]
+}
+
+const jsonAnswer = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } })
+
+/**
+ * Save every song in a library and its newest sets, from one download. Each song and set is
+ * kept at its own address, where the service worker looks for it when there's no signal.
+ */
+async function saveLibrary(reads: Cache, lib: LibraryInfo, before: LibrarySaved | undefined): Promise<LibrarySaved> {
+  const base = `/api/libraries/${encodeURIComponent(lib.id)}`
+  const stillThere = before?.etag && (!before.probe || (await reads.match(before.probe)))
+  const res = await fetch(`${base}/offline?sets=${OFFLINE_SETS}`, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: stillThere ? { 'if-none-match': before!.etag } : {},
+  })
+  if (res.headers.get(FROM_DEVICE_HEADER)) throw new Error('offline')
+  if (res.status === 304 && before) return before
+  if (!res.ok) throw new Error(`${base}/offline: ${res.status}`)
+  const bundle = (await res.json()) as { sets: SongSetData[]; songs: SongPayload[] }
+
+  const songUrl = (id: string) => `${base}/songs/${encodeURIComponent(id)}`
+  const keep = new Set<string>()
+  for (const song of bundle.songs) {
+    keep.add(new URL(songUrl(song.id), location.origin).href)
+    await reads.put(songUrl(song.id), jsonAnswer(song))
+  }
+  // Songs deleted since the last save.
+  for (const req of await reads.keys()) {
+    const path = new URL(req.url).pathname
+    if (path.startsWith(`${base}/songs/`) && path.split('/').length === 6 && !keep.has(req.url)) await reads.delete(req)
+  }
+  const inSets = new Set<string>()
+  const sets: SavedSet[] = []
+  for (const set of bundle.sets) {
+    await reads.put(`${base}/sets/${encodeURIComponent(set.id)}`, jsonAnswer(set))
+    const ids = set.items.map((i) => i.song_id).filter((id): id is string => !!id)
+    ids.forEach((id) => inSets.add(id))
+    sets.push({ id: set.id, name: set.name, libraryId: lib.id, libraryName: lib.name, songs: ids.length })
+  }
+  const pdfs: string[] = []
+  const recordings: string[] = []
+  for (const song of bundle.songs) {
+    if (!inSets.has(song.id)) continue
+    for (const a of song.attachments ?? []) (a.kind === 'pdf' ? pdfs : recordings).push(api.attachmentUrl(lib.id, a.id))
+  }
+  return {
+    etag: res.headers.get('etag') || '',
+    probe: bundle.songs.length ? songUrl(bundle.songs[0].id) : '',
+    sets,
+    songs: bundle.songs.length,
+    pdfs,
+    recordings,
+  }
 }
 
 function readJson<T>(key: string): T | null {
@@ -60,8 +128,8 @@ function write(key: string, value: string | null): void {
 }
 
 /**
- * Keeps the upcoming sets, their songs and sheet music on this device, so the installed app can
- * show them with no connection, and tracks whether the app is showing saved copies right now.
+ * Keeps every song and the 50 newest sets (with their sheet music) on this device, so the installed
+ * app can show them with no connection, and tracks whether the app is showing saved copies right now.
  */
 export const useOfflineStore = defineStore('offline', () => {
   const supported = offlineSupported
@@ -108,7 +176,7 @@ export const useOfflineStore = defineStore('offline', () => {
     await refresh()
   }
 
-  /** Save the upcoming sets (and everything they need) on the device. */
+  /** Save every song and the newest sets (with their sheet music) on the device. */
   async function refresh(force = false) {
     const app = useAppStore()
     const userId = app.user?.id
@@ -124,6 +192,7 @@ export const useOfflineStore = defineStore('offline', () => {
         await clearOfflineData()
         saved.value = null
         write(LS_SAVED, null)
+        write(LS_LIBRARIES, null)
         write(LS_USER, JSON.stringify(userId))
       }
       askToKeepStorage()
@@ -133,37 +202,29 @@ export const useOfflineStore = defineStore('offline', () => {
       const libraries = await saveRead<LibraryInfo[]>(reads, '/api/libraries')
       const sets: SavedSet[] = []
       const wantedFiles = new Set<string>()
+      const libInfo = readJson<Record<string, LibrarySaved>>(LS_LIBRARIES) ?? {}
+      let songCount = 0
       let failed = 0
       for (const lib of libraries) {
         const base = `/api/libraries/${encodeURIComponent(lib.id)}`
-        const [, summaries] = await Promise.all([
+        await Promise.all([
           saveRead<SongSummary[]>(reads, `${base}/songs`),
           saveRead<SetSummary[]>(reads, `${base}/sets`),
           saveRead(reads, `${base}/tags`).catch(() => null),
         ])
-        const picked = pickOfflineSets(summaries, localToday())
-        const songIds = new Set<string>()
-        for (const s of picked) {
-          const data = await saveRead<SongSetData>(reads, `${base}/sets/${encodeURIComponent(s.id)}`)
-          const ids = data.items.map((i) => i.song_id).filter((id): id is string => !!id)
-          ids.forEach((id) => songIds.add(id))
-          sets.push({ id: s.id, name: s.name, libraryId: lib.id, libraryName: lib.name, songs: ids.length })
-        }
-        const songs: SongPayload[] = []
-        failed += await inBatches([...songIds], 4, async (id) => {
-          songs.push(await saveRead<SongPayload>(reads, `${base}/songs/${encodeURIComponent(id)}`))
-        })
-        for (const song of songs) {
-          for (const a of song.attachments ?? []) {
-            if (a.kind === 'pdf' || (a.kind === 'audio' && keepRecordings.value)) {
-              wantedFiles.add(api.attachmentUrl(lib.id, a.id))
-            }
-          }
-        }
+        const info = await saveLibrary(reads, lib, libInfo[lib.id])
+        libInfo[lib.id] = info
+        sets.push(...info.sets)
+        songCount += info.songs
+        info.pdfs.forEach((u) => wantedFiles.add(u))
+        if (keepRecordings.value) info.recordings.forEach((u) => wantedFiles.add(u))
       }
+      // Libraries this account can no longer open are forgotten.
+      for (const id of Object.keys(libInfo)) if (!libraries.some((l) => l.id === id)) delete libInfo[id]
+      write(LS_LIBRARIES, JSON.stringify(libInfo))
       failed += await inBatches([...wantedFiles], 2, (url) => saveFile(files, url))
       await pruneFiles(files, wantedFiles)
-      saved.value = { at: new Date().toISOString(), sets, files: wantedFiles.size }
+      saved.value = { at: new Date().toISOString(), sets, songs: songCount, files: wantedFiles.size }
       write(LS_SAVED, JSON.stringify(saved.value))
       if (failed) lastError.value = `${failed} item${failed === 1 ? '' : 's'} couldn't be saved. Redlark tries again later.`
     } catch {
@@ -184,6 +245,7 @@ export const useOfflineStore = defineStore('offline', () => {
     await clearOfflineData()
     saved.value = null
     write(LS_SAVED, null)
+    write(LS_LIBRARIES, null)
     write(LS_USER, null)
     lastRun = 0
     storage.value = await storageUse().catch(() => null)

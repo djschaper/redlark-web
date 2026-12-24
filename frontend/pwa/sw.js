@@ -5,8 +5,8 @@
  *
  * - The app itself (index.html, scripts, styles, fonts, icons) is saved when the worker installs.
  * - Song, set and library reads (GET /api/...) go to the server first and fall back to the copy
- *   saved on the device when there's no connection. The page saves upcoming sets ahead of time
- *   (src/lib/offline.ts); anything else opened while online is saved as it's read.
+ *   saved on the device when there's no connection. The page saves every song and the newest sets
+ *   ahead of time (src/stores/offline.ts); anything else opened while online is saved as it's read.
  * - Song files (sheet music PDFs, recordings) are read from the device when saved there.
  * - Changes (POST, PUT, PATCH, DELETE) always go to the server.
  *

@@ -80,6 +80,16 @@ def parse_set_date(name: str) -> date | None:
         return None
 
 
+def recent_sets(sets: list[SetSummary], limit: int) -> list[SetSummary]:
+    """The ``limit`` newest sets: by the date in the name (planned ones first), else the day last changed."""
+
+    def when(s: SetSummary) -> str:
+        d = parse_set_date(s.name)
+        return d.isoformat() if d else (s.last_modified or "")[:10]
+
+    return sorted(sets, key=lambda s: (when(s), s.name), reverse=True)[:limit]
+
+
 @dataclass
 class Recency:
     set_name: str
