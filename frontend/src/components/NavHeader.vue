@@ -29,7 +29,7 @@ function go(path: string) {
       <RouterLink class="menu-button" to="/" exact-active-class="active">Songs</RouterLink>
       <RouterLink class="menu-button" to="/sets" active-class="active">Sets</RouterLink>
       <RouterLink class="menu-button" to="/org" active-class="active">Teams</RouterLink>
-      <span class="menu-button disabled" title="Coming soon">Records</span>
+      <RouterLink class="menu-button" to="/reports" active-class="active">Reports</RouterLink>
     </nav>
 
     <div class="header-right">
@@ -58,8 +58,8 @@ function go(path: string) {
             <div v-if="app.user" class="profile-name">{{ app.user.name || app.user.email }}</div>
             <button class="mobile-only" @click="go('/sets')"><Icon name="list" />Sets</button>
             <button class="mobile-only" @click="go('/org')"><Icon name="users" />Teams</button>
+            <button class="mobile-only" @click="go('/reports')"><Icon name="chartSimple" />Reports</button>
             <button @click="go('/library')"><Icon name="upload" />Import / Export</button>
-            <button @click="go('/reports')"><Icon name="chartSimple" />Reports</button>
             <button @click="go('/settings')"><Icon name="gear" />Settings</button>
             <button v-if="!app.isLocal" id="logout-button" @click="logout">
               <Icon name="logout" />Log out
@@ -131,16 +131,6 @@ function go(path: string) {
   background: rgba(255, 255, 255, 0.14);
   color: var(--header-text);
   font-weight: 600;
-}
-
-#nav .menu-button.disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-#nav .menu-button.disabled:hover {
-  background: transparent;
-  color: var(--header-muted);
 }
 
 .header-right {
