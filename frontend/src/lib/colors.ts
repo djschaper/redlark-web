@@ -262,7 +262,24 @@ export function colorsCss(): string {
   if (!Object.keys(light).length) return ''
   // Doubled selectors outrank main.css's :root and .dark wherever its stylesheet is loaded. Dark
   // comes last so it wins on <html>, which has both. #app-root also has .dark (see App.vue).
-  return block(':root:root', light) + block('.dark.dark', dark)
+  let css = block(':root:root', light) + block('.dark.dark', dark)
+  if (!isDefaultPalette(p)) css += headerExtras(p)
+  return css
+}
+
+/**
+ * Two spots on the header keep fixed colors in their own components: the profile picture's circle
+ * (NavHeader.vue) and the count on the phone's Set tab (HomeView.vue). For another theme they follow
+ * the header and the accent instead. Both sit on the header, so one set of colors serves both modes.
+ */
+function headerExtras(p: Palette): string {
+  const header = themeVars(p, false)['--header-bg']
+  const badge = accentFor(p.accent, false)
+  return (
+    `#app-root .avatar { background: ${mix(header, WHITE, 0.16)}; }\n` +
+    `#app-root #profile-icon:hover .avatar { background: ${mix(header, WHITE, 0.24)}; }\n` +
+    `#app-root .tab-bar .badge { background: ${badge}; color: ${onColor(badge)}; }\n`
+  )
 }
 
 /** Header color for the browser's own bar (the theme-color meta tag). */

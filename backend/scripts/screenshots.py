@@ -281,6 +281,13 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 song_layouts(page, base, label, mobile, snap)
             if not mobile and want(COLORS):
                 color_themes(page, base, label, snap)
+            if mobile and want(COLORS):
+                page.evaluate("localStorage.setItem('redlark.colors', JSON.stringify({ theme: 'red' }))")
+                page.goto(f"{base}/sets")
+                page.locator("#set-list li.set", has_text=SET_NAME).click()
+                page.locator("#set-song-list li.song").first.wait_for()
+                snap(page, f"{label}-theme-red.png", "The Red theme on a phone: header, tab count and buttons")
+                page.evaluate("localStorage.removeItem('redlark.colors')")
             if not mobile and want(SETTINGS_PAGE):
                 page.goto(f"{base}/settings")
                 page.get_by_text("Chord color").wait_for()
