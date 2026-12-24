@@ -22,7 +22,13 @@ def _store_for_path(path: Path):
         engine = make_engine(f"sqlite:///{path}")
         create_all(engine)
         sessions = make_sessionmaker(engine)
-        return SqlStore(sessions, SqlStore.ensure_library(sessions, path.stem))
+        from .storage.attachments import AttachmentConfig
+
+        return SqlStore(
+            sessions,
+            SqlStore.ensure_library(sessions, path.stem),
+            attachments=AttachmentConfig(path.parent / "Attachments"),
+        )
     if not (path / "Songs").is_dir():
         raise typer.BadParameter(f"{path} is not an OpenSong folder (no Songs/ inside)")
     return FolderStore(path)
@@ -253,15 +259,30 @@ def upload_library(
     """Bulk copy an OpenSong folder into a hosted library (run where REDLARK_DATABASE_URL points)."""
     from .config import get_settings
     from .db.session import make_engine, make_sessionmaker
+    from .storage.attachments import AttachmentConfig
     from .storage.sql import SqlStore
     from .sync import apply_sync, plan_sync  # noqa: F401  (shared semantics)
 
+    settings = get_settings()
     src = _store_for_path(source)
-    dst = SqlStore(make_sessionmaker(make_engine(get_settings().database_url)), library_id)
-    n = 0
+    mb = 1024 * 1024
+    dst = SqlStore(
+        make_sessionmaker(make_engine(settings.database_url)),
+        library_id,
+        attachments=AttachmentConfig(
+            settings.server_attachments_dir(), settings.attachment_max_mb * mb, settings.attachments_max_total_mb * mb
+        ),
+    )
+    n = files = 0
     for s in src.list_songs():
-        dst.save_song(src.get_song(s.id), dst.find_song_id(uuid=s.uuid), keep_timestamp=True)
+        new_id = dst.save_song(src.get_song(s.id), dst.find_song_id(uuid=s.uuid), keep_timestamp=True)
         n += 1
+        for a in src.list_attachments(s.id):
+            with src.attachment_path(a.id).open("rb") as f:
+                dst.put_attachment(
+                    new_id, f, a.filename, label=a.label, sort_order=a.sort_order, updated_at=a.updated_at
+                )
+            files += 1
     for st in src.list_sets():
         song_set = src.get_set(st.id)
         for item in song_set.items:
@@ -269,7 +290,7 @@ def upload_library(
             item.song_id = dst.find_song_id(uuid=uuid, title=item.name) or ""
         existing = next((x.id for x in dst.list_sets() if x.name == song_set.name), None)
         dst.save_set(song_set, existing, keep_timestamp=True)
-    typer.echo(f"Uploaded {n} songs and {len(src.list_sets())} sets")
+    typer.echo(f"Uploaded {n} songs, {files} attachments and {len(src.list_sets())} sets")
 
 
 if __name__ == "__main__":
