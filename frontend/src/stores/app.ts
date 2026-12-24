@@ -1,11 +1,12 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '../lib/api'
-import type { AppInfo, LibraryInfo, SongSummary, ViewMode } from '../lib/types'
+import type { AppInfo, LibraryInfo, SongListMode, SongSummary, ViewMode } from '../lib/types'
 
 const LS_DARK = 'redlark.dark'
 const LS_VIEW = 'redlark.view'
 const LS_LIB = 'redlark.library'
+const LS_SONG_LIST = 'redlark.songList'
 
 function lsGet(key: string): string | null {
   try {
@@ -31,6 +32,9 @@ export const useAppStore = defineStore('app', () => {
   const songsLoading = ref(false)
   const dark = ref(lsGet(LS_DARK) === '1')
   const view = ref<ViewMode>((lsGet(LS_VIEW) as ViewMode) || 'chords')
+  // Song list rows stay compact unless the user asks to see tag chips.
+  const songListMode = ref<SongListMode>(lsGet(LS_SONG_LIST) === 'tags' ? 'tags' : 'compact')
+  const songSearch = ref('')
   const toast = ref<{ text: string; error: boolean } | null>(null)
   let toastTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -42,6 +46,7 @@ export const useAppStore = defineStore('app', () => {
 
   watch(dark, (v) => lsSet(LS_DARK, v ? '1' : '0'))
   watch(view, (v) => lsSet(LS_VIEW, v))
+  watch(songListMode, (v) => lsSet(LS_SONG_LIST, v))
   watch(libraryId, (v) => {
     if (v) lsSet(LS_LIB, v)
     if (isLocal.value && v && info.value?.active_library !== v) {
@@ -107,11 +112,14 @@ export const useAppStore = defineStore('app', () => {
   }
 
   watch(libraryId, (v, old) => {
-    if (old && v !== old) loadSongs()
+    if (old && v !== old) {
+      songSearch.value = ''
+      loadSongs()
+    }
   })
 
   return {
-    info, libraries, libraryId, songs, songsLoading, dark, view, toast,
+    info, libraries, libraryId, songs, songsLoading, dark, view, songListMode, songSearch, toast,
     isLocal, user, library, canEdit, needsLogin,
     load, loadLibraries, loadSongs, logout, notify, fail,
   }

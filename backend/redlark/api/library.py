@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from ..core.chordpro import parse_chordpro
 from ..core.model import SetItem, Song, SongSet
 from ..core.opensong import parse_lyrics, sections_to_lyrics
+from ..core.tags import match_existing, tag_counts
 from ..exchange import (
     ExportFile,
     ExportItem,
@@ -47,6 +48,7 @@ def _not_found(exc: Exception) -> HTTPException:
 @router.get("/songs")
 def list_songs(access: LibraryAccess = Depends(library_access)):
     recency = song_recency(access.store)
+    tags = access.store.song_tags()
     out = []
     for s in access.store.list_songs():
         r = recency.get(s.id)
@@ -57,11 +59,18 @@ def list_songs(access: LibraryAccess = Depends(library_access)):
                 "author": s.author,
                 "key": s.key,
                 "uuid": s.uuid,
+                "tags": tags.get(s.id, []),
                 "last_set": r.set_name if r else None,
                 "recency": max(0.0, (RECENT_SET_THRESHOLD - r.index) / RECENT_SET_THRESHOLD) if r else 0.0,
             }
         )
     return out
+
+
+@router.get("/tags")
+def list_tags(access: LibraryAccess = Depends(library_access)):
+    """Every tag used in this library with its song count, most used first (for autocomplete)."""
+    return tag_counts(access.store.song_tags().values())
 
 
 @router.get("/songs/{song_id}")
@@ -84,13 +93,18 @@ class SongIn(BaseModel):
     link_youtube: str = ""
     notes: str = ""
     lyrics: str = ""
+    # None leaves a song's tags as they are, so a client that doesn't know about tags can't clear them.
+    tags: list[str] | None = None
     # Alternative to `lyrics`: ChordPro body to convert (used by the editor's ChordPro mode).
     chordpro: str | None = None
 
 
-def _apply_song(song: Song, data: SongIn) -> Song:
+def _apply_song(song: Song, data: SongIn, store) -> Song:
     for f in Song.META_FIELDS:
         setattr(song, f, getattr(data, f))
+    if data.tags is not None:
+        existing = [t["name"] for t in tag_counts(store.song_tags().values())]
+        song.tags = match_existing(data.tags, existing)
     if data.chordpro is not None:
         song.lyrics = parse_chordpro(data.chordpro).lyrics
     else:
@@ -102,7 +116,7 @@ def _apply_song(song: Song, data: SongIn) -> Song:
 
 @router.post("/songs", status_code=201)
 def create_song(data: SongIn, access: LibraryAccess = Depends(editable_library)):
-    song = _apply_song(Song(), data)
+    song = _apply_song(Song(), data, access.store)
     new_id = access.store.save_song(song)
     return song_payload(access.store.get_song(new_id), new_id)
 
@@ -114,7 +128,7 @@ def update_song(song_id: str, data: SongIn, access: LibraryAccess = Depends(edit
     except NotFound as exc:
         raise _not_found(exc)
     lyrics_before = song.lyrics
-    song = _apply_song(song, data)
+    song = _apply_song(song, data, access.store)
     if data.chordpro is None and data.lyrics == lyrics_before:
         song.lyrics = lyrics_before  # untouched: keep the exact original text
     new_id = access.store.save_song(song, song_id)

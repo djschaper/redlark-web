@@ -7,6 +7,7 @@ import PreviewPanel from '../components/PreviewPanel.vue'
 import SetPanel from '../components/SetPanel.vue'
 import SongList from '../components/SongList.vue'
 import TeamPanel from '../components/TeamPanel.vue'
+import { useAppStore } from '../stores/app'
 import { useSetStore } from '../stores/set'
 
 const props = defineProps<{ openSets?: boolean }>()
@@ -14,6 +15,7 @@ const props = defineProps<{ openSets?: boolean }>()
 type Tab = 'songs' | 'set' | 'preview'
 const tab = ref<Tab>(props.openSets ? 'set' : 'songs')
 const set = useSetStore()
+const app = useAppStore()
 const router = useRouter()
 
 const narrow = ref(false)
@@ -43,6 +45,11 @@ onUnmounted(() => {
 const showPreview = () => {
   if (narrow.value) tab.value = 'preview'
 }
+// A tag clicked in the song view: search the song list for it (showing the list on narrow screens).
+function searchTag(tag: string) {
+  app.songSearch = tag
+  if (narrow.value) tab.value = 'songs'
+}
 const count = computed(() => set.entries.length)
 </script>
 
@@ -53,7 +60,7 @@ const count = computed(() => set.entries.length)
       <SetPanel :show-open="openSets" @preview="showPreview" />
       <TeamPanel />
     </div>
-    <PreviewPanel class="tab-preview-panel" />
+    <PreviewPanel class="tab-preview-panel" @search-tag="searchTag" />
 
     <nav class="tab-bar">
       <button :class="{ active: tab === 'songs' }" @click="tab = 'songs'"><Icon name="music" /><span>Songs</span></button>

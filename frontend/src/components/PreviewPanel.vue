@@ -11,6 +11,10 @@ import { useSetStore } from '../stores/set'
 import Icon from './Icon.vue'
 import SongSheet from './SongSheet.vue'
 import SongToolbar from './SongToolbar.vue'
+import TagChips from './TagChips.vue'
+
+// A tag clicked in the song view searches the song list for it.
+const emit = defineEmits<{ searchTag: [tag: string] }>()
 
 const app = useAppStore()
 const preview = usePreviewStore()
@@ -163,6 +167,13 @@ function edit() {
           @edit="edit"
           @fullscreen="fs.toggle"
         />
+        <TagChips
+          v-if="!fs.active.value && preview.song.tags?.length"
+          class="preview-tags"
+          :tags="preview.song.tags"
+          clickable
+          @pick="(t) => emit('searchTag', t)"
+        />
         <div class="sheet-scroll">
           <SongSheet :song="preview.song" :target-key="preview.key" :mode="app.view" />
         </div>
@@ -188,6 +199,10 @@ function edit() {
   flex-direction: column;
   background: var(--sheet-bg);
   color: var(--sheet-fg);
+}
+
+.preview-tags {
+  padding: 6px 10px 0;
 }
 
 .sheet-scroll {

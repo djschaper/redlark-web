@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from ..core.model import SetItem, Song, SongSet
 from ..core.opensong import now_iso, stable_uuid
+from ..core.tags import TAG_FIELD, parse_tags
 from ..db.models import Library, SetItemRow, SetRow, SongRow
 from .base import NotFound, SetSummary, SongSummary
 
@@ -80,6 +81,15 @@ class SqlStore:
     def get_song(self, song_id: str) -> Song:
         with self.sessions() as db:
             return row_to_song(self._song_row(db, song_id))
+
+    def song_tags(self) -> dict[str, list[str]]:
+        with self.sessions() as db:
+            rows = db.execute(select(SongRow.id, SongRow.extra).where(SongRow.library_id == self.library_id)).all()
+        out = {}
+        for song_id, extra in rows:
+            if tags := parse_tags((extra or {}).get(TAG_FIELD, "")):
+                out[song_id] = tags
+        return out
 
     def find_song_id(self, *, uuid: str = "", title: str = "") -> str | None:
         with self.sessions() as db:

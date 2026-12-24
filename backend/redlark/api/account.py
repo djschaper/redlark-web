@@ -374,4 +374,4 @@ async def parse_song(file: UploadFile = File(...)):
         song = song_from_file(file.filename or "", content)
     except Exception as exc:
         raise HTTPException(400, f"Could not read that file: {exc}")
-    return {**song.meta(), "lyrics": song.lyrics}
+    return {**song.meta(), "lyrics": song.lyrics, "tags": song.tags}

@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import { api, type SongInput } from '../lib/api'
 import { ALL_KEYS } from '../lib/chords'
 import Icon from '../components/Icon.vue'
+import TagInput from '../components/TagInput.vue'
+import type { TagCount } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
 
@@ -16,6 +18,8 @@ const form = reactive<SongInput>({
   title: '', author: '', copyright: '', ccli: '', key: '', tempo: '', time_sig: '', capo: '',
   link_youtube: '', notes: '', lyrics: '', chordpro: null,
 })
+const tags = ref<string[]>([])
+const knownTags = ref<TagCount[]>([])
 const format = ref<'opensong' | 'chordpro'>('opensong')
 const body = ref('')
 const saving = ref(false)
@@ -23,6 +27,8 @@ const loaded = ref(!props.id)
 const seeding = ref(false)
 
 onMounted(async () => {
+  // Existing tags for autocomplete; the editor still works without them.
+  api.tags(app.libraryId).then((t) => (knownTags.value = t)).catch(() => {})
   if (!props.id) {
     body.value = '[V1]\n.G         C        G\n Amazing grace how sweet the sound\n\n[C]\n.C        G\n Chorus line here'
     return
@@ -30,8 +36,9 @@ onMounted(async () => {
   try {
     const s = await api.song(app.libraryId, props.id)
     for (const k of Object.keys(form) as (keyof SongInput)[]) {
-      if (k !== 'chordpro') (form[k] as string) = (s as unknown as Record<string, string>)[k] ?? ''
+      if (k !== 'chordpro' && k !== 'tags') (form[k] as string) = (s as unknown as Record<string, string>)[k] ?? ''
     }
+    tags.value = [...(s.tags ?? [])]
     body.value = s.lyrics
     loaded.value = true
   } catch (e) {
@@ -48,10 +55,11 @@ async function seedFromFile(e: Event) {
   seeding.value = true
   try {
     const found = await api.parseSong(file)
-    const { lyrics, ...meta } = found
+    const { lyrics, tags: fileTags, ...meta } = found
     for (const [k, v] of Object.entries(meta) as [keyof typeof meta, string][]) {
       if (v) form[k] = v
     }
+    if (fileTags?.length) tags.value = [...fileTags]
     if (lyrics) {
       body.value = lyrics
       format.value = 'opensong'
@@ -78,7 +86,7 @@ async function switchFormat(to: 'opensong' | 'chordpro') {
 async function save() {
   saving.value = true
   try {
-    const data: SongInput = { ...form, lyrics: format.value === 'opensong' ? body.value : '', chordpro: format.value === 'chordpro' ? body.value : null }
+    const data: SongInput = { ...form, tags: tags.value, lyrics: format.value === 'opensong' ? body.value : '', chordpro: format.value === 'chordpro' ? body.value : null }
     const saved = props.id ? await api.updateSong(app.libraryId, props.id, data) : await api.createSong(app.libraryId, data)
     if (props.id && saved.id !== props.id) preview.forget(props.id)
     preview.replace(saved)
@@ -133,6 +141,7 @@ async function remove() {
         <div class="field"><label>CCLI #</label><input v-model="form.ccli" class="text-input" /></div>
         <div class="field wide"><label>Copyright</label><input v-model="form.copyright" class="text-input" /></div>
         <div class="field wide"><label>YouTube link</label><input v-model="form.link_youtube" class="text-input" placeholder="Leave empty to search YouTube" /></div>
+        <div class="field full"><label>Tags</label><TagInput v-model="tags" :known="knownTags" /></div>
       </div>
       <div class="field">
         <div class="row">
@@ -181,6 +190,10 @@ async function remove() {
 
 .edit-grid .wide {
   grid-column: span 2;
+}
+
+.edit-grid .full {
+  grid-column: 1 / -1;
 }
 
 .lyrics-editor {

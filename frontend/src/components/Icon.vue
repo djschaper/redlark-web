@@ -36,12 +36,15 @@ import expand from '@fortawesome/fontawesome-free/svgs/solid/expand.svg?raw'
 import compress from '@fortawesome/fontawesome-free/svgs/solid/compress.svg?raw'
 import chevronLeft from '@fortawesome/fontawesome-free/svgs/solid/chevron-left.svg?raw'
 import chevronRight from '@fortawesome/fontawesome-free/svgs/solid/chevron-right.svg?raw'
+import tag from '@fortawesome/fontawesome-free/svgs/solid/tag.svg?raw'
+import tags from '@fortawesome/fontawesome-free/svgs/solid/tags.svg?raw'
 import { computed } from 'vue'
 
 const ICONS = {
   print, filePdf, fileExport, moonRegular, moonSolid, youtube, save, folderOpen, fileMedical, copy, arrowLeft,
   circle, circleMinus, circleUser, gear, logout, search, plus, pen, music, alignLeft, grip, download, upload,
   list, xmark, rotate, bars, users, trash, fileCode, fileLines, expand, compress, chevronLeft, chevronRight,
+  tag, tags,
 } as const
 
 export type IconName = keyof typeof ICONS
