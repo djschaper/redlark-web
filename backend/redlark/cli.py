@@ -172,8 +172,8 @@ def migrate(
     adopt_existing: bool = typer.Option(
         False,
         "--adopt-existing",
-        help="Mark a database whose tables were made without migrations (e.g. by `redlark serve` on SQLite) "
-        "as up to date. Only for a database made by this version's models.",
+        help="Adopt a database whose tables were made without migrations (e.g. by `redlark serve` on SQLite): "
+        "mark it as at the migration its tables match, then apply the rest.",
     ),
 ) -> None:
     """Apply database migrations (REDLARK_DATABASE_URL, Postgres or SQLite)."""
@@ -198,11 +198,30 @@ def migrate(
                 err=True,
             )
             raise typer.Exit(1)
-        command.stamp(cfg, "head")
-        typer.echo("Existing database marked as up to date")
-        return
+        # Stamp the newest revision whose tables are already there, then run the rest, so a database
+        # made by an older version (e.g. a copy of a desktop server's file) still gets later data changes.
+        rev = "0003" if "organizations" in tables else "0002" if "attachments" in tables else "0001"
+        command.stamp(cfg, rev)
+        typer.echo(f"Existing database marked as at migration {rev}")
     command.upgrade(cfg, "head")
+    _organize_libraries()
     typer.echo("Database is up to date")
+
+
+def _organize_libraries() -> None:
+    """Put any library that isn't in an organization yet into one (see orgs.adopt_unorganized)."""
+    from .config import get_settings
+    from .db.session import make_engine, make_sessionmaker
+    from .orgs import adopt_unorganized
+
+    engine = make_engine(get_settings().database_url)
+    try:
+        with make_sessionmaker(engine)() as db:
+            if adopt_unorganized(db):
+                db.commit()
+                typer.echo("Put libraries without an organization into one")
+    finally:
+        engine.dispose()
 
 
 @app.command("create-user")
@@ -216,17 +235,15 @@ def create_user_cmd(
     """Create a user in the hosted database (REDLARK_DATABASE_URL)."""
     from .auth import create_user
     from .config import get_settings
-    from .db.models import Library, Membership
     from .db.session import make_engine, make_sessionmaker
+    from .orgs import create_library, create_org
 
     sessions = make_sessionmaker(make_engine(get_settings().database_url))
     with sessions() as db:
         user = create_user(db, email, password, name, is_admin=admin)
         if library:
-            lib = Library(name=library)
-            db.add(lib)
-            db.flush()
-            db.add(Membership(user_id=user.id, library_id=lib.id, role="owner"))
+            org = create_org(db, f"{user.name}'s organization", user)
+            create_library(db, org.id, library, user)
         db.commit()
     typer.echo(f"Created {email}")
 

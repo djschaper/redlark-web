@@ -169,7 +169,11 @@ async function exportSelected(all: boolean) {
       </h2>
 
       <template v-if="!app.isLocal">
-        <h3>Team</h3>
+        <h3>Who can use this library</h3>
+        <p v-if="app.library?.org_name" class="muted">
+          Admins of {{ app.library.org_name }} can use every library in it. Teams are on the
+          <RouterLink to="/org">Teams page</RouterLink>.
+        </p>
         <table class="data">
           <tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr>
           <tr v-for="m in members" :key="m.id">
@@ -191,7 +195,7 @@ async function exportSelected(all: boolean) {
           <select v-model="memberRole" class="text-input">
             <option value="viewer">Viewer — view & export</option>
             <option value="editor">Editor — edit songs & sets</option>
-            <option value="owner">Owner — manage team</option>
+            <option value="owner">Owner — manage access</option>
           </select>
           <input v-model="memberPassword" class="text-input" type="text" placeholder="Starting password (new accounts)" />
           <button class="btn" @click="addMember">Add</button>

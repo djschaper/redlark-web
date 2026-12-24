@@ -98,6 +98,44 @@ export interface LibraryInfo {
   role: 'viewer' | 'editor' | 'owner'
   kind: 'sql' | 'folder' | 'sqlite'
   path: string
+  /** Hosted app: the organization the library belongs to. */
+  org_id?: string
+  org_name?: string
+}
+
+export type OrgRole = 'member' | 'admin' | 'owner'
+
+export interface Org {
+  id: string
+  name: string
+  role: OrgRole
+}
+
+export interface OrgMember {
+  id: string
+  email: string
+  name: string
+  role: OrgRole
+}
+
+/** Someone who can be on a team or a set: an org member with an account, or a name-only person. */
+export interface Person {
+  id: string
+  name: string
+  user_id: string | null
+  email: string
+}
+
+export interface Team {
+  id: string
+  name: string
+  people: Person[]
+}
+
+export interface Roster {
+  team_id: string | null
+  team_name: string
+  people: Person[]
 }
 
 export interface User {

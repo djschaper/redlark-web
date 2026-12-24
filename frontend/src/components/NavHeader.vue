@@ -35,7 +35,7 @@ function go(path: string) {
     <nav id="nav" aria-label="Main">
       <RouterLink class="menu-button" to="/" exact-active-class="active">Songs</RouterLink>
       <RouterLink class="menu-button" to="/sets" active-class="active">Sets</RouterLink>
-      <RouterLink class="menu-button" to="/library" active-class="active">Teams</RouterLink>
+      <RouterLink class="menu-button" to="/org" active-class="active">Teams</RouterLink>
       <span class="menu-button disabled" title="Coming soon">Records</span>
     </nav>
 
@@ -64,7 +64,7 @@ function go(path: string) {
           <div id="profile-menu-options" class="menu-popover">
             <div v-if="app.user" class="profile-name">{{ app.user.name || app.user.email }}</div>
             <button class="mobile-only" @click="go('/sets')"><Icon name="list" />Sets</button>
-            <button class="mobile-only" @click="go('/library')"><Icon name="users" />Teams</button>
+            <button class="mobile-only" @click="go('/org')"><Icon name="users" />Teams</button>
             <button @click="go('/library')"><Icon name="upload" />Import / Export</button>
             <button @click="go('/settings')"><Icon name="gear" />Settings</button>
             <button v-if="!app.isLocal && offlineSupported && !installed" id="install-button" @click="openInstall">

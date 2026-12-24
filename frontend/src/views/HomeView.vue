@@ -111,7 +111,12 @@ const count = computed(() => set.entries.length)
     width: auto;
     min-width: 0;
   }
+  /* The set's team shows under the set; offline libraries have no team, so it stays hidden there. */
   .home.tab-set #team {
+    flex: 0 1 auto;
+    max-height: 42%;
+  }
+  .home.tab-set #team.no-roster {
     display: none;
   }
 

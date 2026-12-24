@@ -23,10 +23,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Redlark", version=__version__)
     app.state.ctx = AppContext(settings)
 
-    from .api import account, attachments, library, sync
+    from .api import account, attachments, library, orgs, sync
 
     app.include_router(account.router)
     app.include_router(library.router)
+    app.include_router(orgs.router)
     app.include_router(attachments.router)
     app.include_router(sync.router)
 
