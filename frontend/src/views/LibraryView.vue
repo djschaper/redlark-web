@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import CcliReport from '../components/CcliReport.vue'
 import Icon from '../components/Icon.vue'
 import { api, saveBlob, type ImportPreview, type ImportResult } from '../lib/api'
 import type { ExportFormat, ViewMode } from '../lib/types'
@@ -271,6 +272,8 @@ async function exportSelected(all: boolean) {
           <label><input type="checkbox" :checked="selected.has(s.id)" @change="toggle(s.id)" /> {{ s.title }}</label>
         </li>
       </ul>
+
+      <CcliReport />
     </div>
   </div>
 </template>

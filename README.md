@@ -26,6 +26,8 @@ listed so you can choose which version to keep. Deletions are not synced.
   individually, as folders, or zipped
 - **Export** one song, a selection, a set, or the whole library as **OpenSong**, **ChordPro**,
   **PDF** (chords or lyrics only) or a **self-contained HTML** page (with its own key selector)
+- **CCLI report** for a date range (Library page): each song used in the dated sets, with its CCLI
+  number, sets used and dates, to type into CCLI's reporting site; download as CSV or print
 - Song editor (OpenSong or ChordPro syntax)
 - Phone-friendly layout: below 900px the Songs / Set / Preview panels become tabs
 
