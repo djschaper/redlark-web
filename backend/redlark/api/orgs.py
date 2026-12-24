@@ -1,0 +1,294 @@
+"""Organizations, their members and people, teams, and each set's roster (hosted app only)."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .. import orgs
+from ..auth import create_user
+from ..context import AppContext
+from ..db.models import ORG_ROLES, Organization, OrgMember, Person, SetRow, Team, User
+from .deps import LibraryAccess, current_user, get_ctx, library_access
+
+router = APIRouter(prefix="/api", tags=["orgs"])
+
+
+def _db(ctx: AppContext) -> Session:
+    if ctx.mode != "server" or ctx.sessions is None:
+        raise HTTPException(400, "Organizations and teams are only used by the hosted app")
+    return ctx.sessions()
+
+
+def _need(db: Session, user: User, org_id: str, role: str = "member") -> Organization:
+    org = db.get(Organization, org_id)
+    have = orgs.org_role(db, user, org_id) if org else None
+    if org is None or have is None:
+        raise HTTPException(404, "Organization not found")
+    if not orgs.org_role_at_least(have, role):
+        raise HTTPException(403, f"This needs {role} access to the organization")
+    return org
+
+
+def _fail(exc: orgs.OrgError) -> HTTPException:
+    return HTTPException(400, str(exc))
+
+
+# ---------------------------------------------------------------- organizations
+
+
+class OrgIn(BaseModel):
+    name: str = Field(min_length=1)
+
+
+@router.get("/orgs")
+def list_orgs(ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    with _db(ctx) as db:
+        return [{"id": o.id, "name": o.name, "role": role} for o, role in orgs.orgs_for(db, user)]
+
+
+@router.post("/orgs", status_code=201)
+def create_org(data: OrgIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    with _db(ctx) as db:
+        org = orgs.create_org(db, data.name, user)
+        db.commit()
+        return {"id": org.id, "name": org.name, "role": "owner"}
+
+
+@router.patch("/orgs/{org_id}")
+def rename_org(org_id: str, data: OrgIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    with _db(ctx) as db:
+        org = _need(db, user, org_id, "admin")
+        org.name = data.name.strip()
+        db.commit()
+        return {"id": org.id, "name": org.name}
+
+
+# ---------------------------------------------------------------- members (accounts)
+
+
+class OrgMemberIn(BaseModel):
+    email: str
+    role: str = "member"
+    # When the email has no account yet, create one with this password.
+    password: str = ""
+    name: str = ""
+
+
+@router.get("/orgs/{org_id}/members")
+def list_org_members(org_id: str, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    with _db(ctx) as db:
+        _need(db, user, org_id)
+        rows = db.execute(
+            select(User, OrgMember.role).join(OrgMember).where(OrgMember.org_id == org_id).order_by(User.email)
+        ).all()
+        return [{"id": u.id, "email": u.email, "name": u.name, "role": role} for u, role in rows]
+
+
+@router.post("/orgs/{org_id}/members", status_code=201)
+def add_org_member(
+    org_id: str, data: OrgMemberIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)
+):
+    if data.role not in ORG_ROLES:
+        raise HTTPException(400, f"Role must be one of {', '.join(ORG_ROLES)}")
+    with _db(ctx) as db:
+        _need(db, user, org_id, "owner" if data.role == "owner" else "admin")
+        member = db.scalar(select(User).where(User.email == data.email.strip().lower()))
+        if member is None:
+            if not data.password:
+                raise HTTPException(400, "No account with that email. Give a starting password to create one.")
+            try:
+                member = create_user(db, data.email, data.password, data.name)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+        existing = orgs.org_role(db, member, org_id) if not member.is_admin else None
+        if existing == "owner" and data.role != "owner":
+            _need(db, user, org_id, "owner")
+        try:
+            orgs.add_org_member(db, org_id, member, data.role)
+        except orgs.OrgError as exc:
+            raise _fail(exc)
+        db.commit()
+        return {"id": member.id, "email": member.email, "name": member.name, "role": data.role}
+
+
+@router.delete("/orgs/{org_id}/members/{user_id}", status_code=204)
+def remove_org_member(
+    org_id: str, user_id: str, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)
+):
+    with _db(ctx) as db:
+        _need(db, user, org_id, "admin")
+        target = db.scalar(select(OrgMember).where(OrgMember.org_id == org_id, OrgMember.user_id == user_id))
+        if target is not None and target.role == "owner":
+            _need(db, user, org_id, "owner")
+        try:
+            orgs.remove_org_member(db, org_id, user_id)
+        except orgs.OrgError as exc:
+            raise _fail(exc)
+        db.commit()
+
+
+# ---------------------------------------------------------------- people (accounts and name-only)
+
+
+class PersonIn(BaseModel):
+    name: str = Field(min_length=1)
+
+
+@router.get("/orgs/{org_id}/people")
+def list_people(org_id: str, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    with _db(ctx) as db:
+        _need(db, user, org_id)
+        return [orgs.person_out(db, p) for p in orgs.org_people(db, org_id)]
+
+
+@router.post("/orgs/{org_id}/people", status_code=201)
+def add_person(org_id: str, data: PersonIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    """Add a name-only person (no login), e.g. a guest musician."""
+    with _db(ctx) as db:
+        _need(db, user, org_id, "admin")
+        p = Person(org_id=org_id, name=data.name.strip())
+        db.add(p)
+        db.commit()
+        return orgs.person_out(db, p)
+
+
+def _person(db: Session, org_id: str, person_id: str) -> Person:
+    p = db.get(Person, person_id)
+    if p is None or p.org_id != org_id:
+        raise HTTPException(404, "Person not found")
+    return p
+
+
+@router.patch("/orgs/{org_id}/people/{person_id}")
+def rename_person(
+    org_id: str, person_id: str, data: PersonIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)
+):
+    with _db(ctx) as db:
+        _need(db, user, org_id, "admin")
+        p = _person(db, org_id, person_id)
+        if p.user_id:
+            raise HTTPException(400, "This person has an account; their name comes from it")
+        p.name = data.name.strip()
+        db.commit()
+        return orgs.person_out(db, p)
+
+
+@router.delete("/orgs/{org_id}/people/{person_id}", status_code=204)
+def delete_person(org_id: str, person_id: str, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    """Delete a name-only person. They leave every team and set roster."""
+    with _db(ctx) as db:
+        _need(db, user, org_id, "admin")
+        p = _person(db, org_id, person_id)
+        if p.user_id:
+            raise HTTPException(400, "Remove this member from the organization instead")
+        db.delete(p)
+        db.commit()
+
+
+# ---------------------------------------------------------------- teams
+
+
+class TeamIn(BaseModel):
+    name: str = Field(min_length=1)
+    person_ids: list[str] = []
+
+
+@router.get("/orgs/{org_id}/teams")
+def list_teams(org_id: str, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    with _db(ctx) as db:
+        _need(db, user, org_id)
+        teams = db.scalars(select(Team).where(Team.org_id == org_id).order_by(Team.name)).all()
+        return [orgs.team_out(db, t) for t in teams]
+
+
+@router.post("/orgs/{org_id}/teams", status_code=201)
+def create_team(org_id: str, data: TeamIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    with _db(ctx) as db:
+        _need(db, user, org_id, "admin")
+        try:
+            team = orgs.save_team(db, org_id, data.name, data.person_ids)
+        except orgs.OrgError as exc:
+            raise _fail(exc)
+        db.commit()
+        return orgs.team_out(db, team)
+
+
+def _team(db: Session, org_id: str, team_id: str) -> Team:
+    team = db.get(Team, team_id)
+    if team is None or team.org_id != org_id:
+        raise HTTPException(404, "Team not found")
+    return team
+
+
+@router.put("/orgs/{org_id}/teams/{team_id}")
+def update_team(
+    org_id: str, team_id: str, data: TeamIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)
+):
+    with _db(ctx) as db:
+        _need(db, user, org_id, "admin")
+        try:
+            team = orgs.save_team(db, org_id, data.name, data.person_ids, _team(db, org_id, team_id))
+        except orgs.OrgError as exc:
+            raise _fail(exc)
+        db.commit()
+        return orgs.team_out(db, team)
+
+
+@router.delete("/orgs/{org_id}/teams/{team_id}", status_code=204)
+def delete_team(org_id: str, team_id: str, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    """Past set rosters keep their people; they just stop naming this team."""
+    with _db(ctx) as db:
+        _need(db, user, org_id, "admin")
+        db.delete(_team(db, org_id, team_id))
+        db.commit()
+
+
+# ---------------------------------------------------------------- a set's roster
+
+
+class RosterIn(BaseModel):
+    # The preset team this roster starts from, if any.
+    team_id: str | None = None
+    # The people on the set. Leave out (null) with a team_id to copy that team's people.
+    person_ids: list[str] | None = None
+
+
+def _set_and_org(db: Session, library_id: str, set_id: str) -> tuple[SetRow, str]:
+    row = db.get(SetRow, set_id)
+    if row is None or row.library_id != library_id:
+        raise HTTPException(404, "Set not found")
+    org_id = orgs.library_org_id(db, library_id)
+    if org_id is None:
+        raise HTTPException(400, "This library isn't in an organization")
+    return row, org_id
+
+
+@router.get("/libraries/{library_id}/sets/{set_id}/roster")
+def get_roster(
+    library_id: str, set_id: str, ctx: AppContext = Depends(get_ctx), access: LibraryAccess = Depends(library_access)
+):
+    with _db(ctx) as db:
+        _set_and_org(db, library_id, set_id)
+        return orgs.roster_out(db, set_id)
+
+
+@router.put("/libraries/{library_id}/sets/{set_id}/roster")
+def put_roster(
+    library_id: str,
+    set_id: str,
+    data: RosterIn,
+    ctx: AppContext = Depends(get_ctx),
+    access: LibraryAccess = Depends(library_access),
+):
+    access.require("editor")
+    with _db(ctx) as db:
+        row, org_id = _set_and_org(db, library_id, set_id)
+        try:
+            orgs.save_roster(db, row, org_id, data.person_ids, data.team_id)
+        except orgs.OrgError as exc:
+            raise _fail(exc)
+        db.commit()
+        return orgs.roster_out(db, set_id)

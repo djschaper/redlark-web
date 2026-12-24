@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '../lib/api'
 import { isValidKey } from '../lib/chords'
-import type { SongSummary } from '../lib/types'
+import type { Person, SongSummary } from '../lib/types'
 import { useAppStore } from './app'
 
 export interface SetEntry {
@@ -21,6 +21,9 @@ export const useSetStore = defineStore('set', () => {
   const dirty = ref(false)
   const saving = ref(false)
   const selectedUid = ref<number | null>(null)
+  // Hosted app: who plays this set, and the preset team it started from. Saved along with the set.
+  const rosterTeamId = ref<string | null>(null)
+  const roster = ref<Person[]>([])
 
   const allKeysSet = computed(() => entries.value.every((e) => isValidKey(e.key)))
   const canExport = computed(() => entries.value.length > 0 && allKeysSet.value)
@@ -47,8 +50,27 @@ export const useSetStore = defineStore('set', () => {
     }
   }
 
+  function startFromTeam(teamId: string | null, people: Person[]) {
+    rosterTeamId.value = teamId
+    roster.value = [...people]
+    dirty.value = true
+  }
+
+  function addPerson(p: Person) {
+    if (roster.value.some((x) => x.id === p.id)) return
+    roster.value = [...roster.value, p]
+    dirty.value = true
+  }
+
+  function removePerson(personId: string) {
+    roster.value = roster.value.filter((p) => p.id !== personId)
+    dirty.value = true
+  }
+
   function clear() {
     name.value = ''
+    rosterTeamId.value = null
+    roster.value = []
     entries.value = []
     selectedUid.value = null
     dirty.value = false
@@ -63,6 +85,17 @@ export const useSetStore = defineStore('set', () => {
       .map((i) => ({ uid: nextUid++, songId: i.song_id!, title: titles.get(i.song_id!)!, key: i.key }))
     const missing = data.items.filter((i) => !i.song_id || !titles.has(i.song_id)).map((i) => i.name)
     name.value = data.name
+    rosterTeamId.value = null
+    roster.value = []
+    if (app.library?.org_id) {
+      try {
+        const r = await api.roster(app.libraryId, setId)
+        rosterTeamId.value = r.team_id
+        roster.value = r.people
+      } catch {
+        /* roster is extra; the set still opens */
+      }
+    }
     selectedUid.value = null
     dirty.value = false
     if (missing.length) app.notify(`Not in this library: ${missing.join(', ')}`, true)
@@ -72,7 +105,13 @@ export const useSetStore = defineStore('set', () => {
     const app = useAppStore()
     saving.value = true
     try {
-      await api.saveSet(app.libraryId, name.value.trim(), items())
+      const saved = await api.saveSet(app.libraryId, name.value.trim(), items())
+      if (app.library?.org_id) {
+        await api.saveRoster(app.libraryId, saved.id, {
+          team_id: rosterTeamId.value,
+          person_ids: roster.value.map((p) => p.id),
+        })
+      }
       dirty.value = false
       app.notify(`Saved set "${name.value.trim()}"`)
       app.loadSongs() // refresh "last set" dots
@@ -87,5 +126,26 @@ export const useSetStore = defineStore('set', () => {
     return entries.value.map((e) => ({ song_id: e.songId, key: e.key }))
   }
 
-  return { name, entries, dirty, saving, selectedUid, allKeysSet, canExport, canSave, add, remove, setKey, clear, open, save, items }
+  return {
+    name,
+    entries,
+    dirty,
+    saving,
+    selectedUid,
+    rosterTeamId,
+    roster,
+    allKeysSet,
+    canExport,
+    canSave,
+    add,
+    remove,
+    setKey,
+    startFromTeam,
+    addPerson,
+    removePerson,
+    clear,
+    open,
+    save,
+    items,
+  }
 })

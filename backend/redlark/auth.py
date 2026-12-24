@@ -10,7 +10,7 @@ from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from .db.models import ROLES, Membership, User, UserSession
+from .db.models import ROLES, Membership, OrgLibrary, OrgMember, User, UserSession
 
 SESSION_COOKIE = "redlark_session"
 _hasher = PasswordHasher()
@@ -92,7 +92,13 @@ def role_at_least(role: str | None, needed: str) -> bool:
 
 
 def membership_role(db: Session, user: User, library_id: str) -> str | None:
+    """A user's role on a library: site admins and the library's org owners/admins are owners."""
     if user.is_admin:
         return "owner"
+    link = db.get(OrgLibrary, library_id)
+    if link is not None:
+        om = db.scalar(select(OrgMember).where(OrgMember.org_id == link.org_id, OrgMember.user_id == user.id))
+        if om is not None and om.role in ("admin", "owner"):
+            return "owner"
     m = db.scalar(select(Membership).where(Membership.user_id == user.id, Membership.library_id == library_id))
     return m.role if m else None
