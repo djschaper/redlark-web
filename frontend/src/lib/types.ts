@@ -172,6 +172,9 @@ export interface StandaloneData {
   dark: boolean
   /** Chords in the highlight colour (missing in documents exported before this setting). */
   highlight_chords?: boolean
+  /** Chords in these colors (light, dark) instead of Redlark blue: Settings > Colors and Chord color. */
+  chord_color?: string
+  chord_color_dark?: string
 }
 
 /** Light/dark setting. 'system' follows the device. */

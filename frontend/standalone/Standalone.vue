@@ -27,6 +27,12 @@ const PRINT_WIDTH = 7.5 * 96
 
 props.data.songs.forEach((s, i) => (keys[i] = s.key))
 
+// Chords in the color chosen in Settings (theme or custom), when it isn't Redlark blue.
+const HEX = /^#[0-9a-f]{6}$/i
+const chordStyle: Record<string, string> = {}
+if (props.data.chord_color && HEX.test(props.data.chord_color)) chordStyle['--chord-light'] = props.data.chord_color
+if (props.data.chord_color_dark && HEX.test(props.data.chord_color_dark)) chordStyle['--chord-dark'] = props.data.chord_color_dark
+
 function printPage() {
   window.print()
 }
@@ -39,7 +45,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="standalone" :class="{ dark, print: data.print }">
+  <div class="standalone" :class="{ dark, print: data.print }" :style="chordStyle">
     <div
       v-for="(song, i) in data.songs"
       :key="i"
@@ -80,14 +86,14 @@ body {
 .standalone {
   --sheet-bg: white;
   --sheet-fg: black;
-  --sheet-chord: #1f78a8; /* Redlark blue, when chords are highlighted */
+  --sheet-chord: var(--chord-light, #1f78a8); /* Redlark blue, when chords are highlighted */
   min-height: 100vh;
   background: var(--sheet-bg);
 }
 .standalone.dark {
   --sheet-bg: #1f1f1f;
   --sheet-fg: #efefef;
-  --sheet-chord: #4aaee6;
+  --sheet-chord: var(--chord-dark, #4aaee6);
   /* Song toolbar colours (see SongToolbar.vue) */
   --surface: #161d26;
   --bg: #0e131a;
@@ -121,7 +127,7 @@ body {
   .standalone {
     --sheet-bg: white !important;
     --sheet-fg: black !important;
-    --sheet-chord: #1f78a8 !important;
+    --sheet-chord: var(--chord-light, #1f78a8) !important;
   }
   .song-wrapper {
     break-after: page;

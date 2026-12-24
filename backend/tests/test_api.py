@@ -118,6 +118,21 @@ def test_export_html_carries_chord_color(local_client, monkeypatch):
     body = {"format": "html", "items": [{"song_id": sid, "key": "G"}], "combine": True}
     assert _viewer_data(c.post(f"/api/libraries/{lib}/export", json=body).text)["highlight_chords"] is False
 
+    # Settings > Colors and Chord color: chords in the chosen colors, light and dark.
+    params = {"format": "html", "highlight_chords": "true", "chord_color": "#B8323F", "chord_color_dark": "#d68489"}
+    data = _viewer_data(c.get(f"/api/libraries/{lib}/songs/{sid}/export", params=params).text)
+    assert (data["chord_color"], data["chord_color_dark"]) == ("#b8323f", "#d68489")
+    body = {"format": "html", "set_id": "2020-01-05", "highlight_chords": True, "chord_color": "#c0392b"}
+    data = _viewer_data(c.post(f"/api/libraries/{lib}/export", json=body).text)
+    assert (data["chord_color"], data["chord_color_dark"]) == ("#c0392b", "#c0392b")
+    plain = {"format": "html", "set_id": "2020-01-05"}
+    assert "chord_color" not in _viewer_data(c.post(f"/api/libraries/{lib}/export", json=plain).text)
+    # Only colors get through, nothing that could change the page.
+    bad = {"format": "html", "set_id": "2020-01-05", "chord_color": "red;}</style>"}
+    assert c.post(f"/api/libraries/{lib}/export", json=bad).status_code == 422
+    params = {"format": "html", "chord_color": "url(x)"}
+    assert c.get(f"/api/libraries/{lib}/songs/{sid}/export", params=params).status_code == 422
+
 
 def test_import_chordpro(local_client, fixtures, opensong_dir):
     c, lib = local_client, local_client.lib

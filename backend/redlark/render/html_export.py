@@ -42,8 +42,10 @@ def build_document(
     print_mode: bool = False,
     dark: bool = False,
     highlight_chords: bool = False,
+    chord_colors: tuple[str, str] | None = None,
 ) -> str:
-    """``highlight_chords`` shows chords in Redlark blue (the app's Chord color setting)."""
+    """``highlight_chords`` shows chords in Redlark blue (the app's Chord color setting), or in
+    ``chord_colors`` (light, dark: the app's color theme or custom chord color) when given."""
     data = {
         "title": title,
         "songs": songs,
@@ -52,6 +54,8 @@ def build_document(
         "dark": dark,
         "highlight_chords": highlight_chords,
     }
+    if chord_colors:
+        data["chord_color"], data["chord_color_dark"] = chord_colors
     # Escape "</" so song text can never close the script tag.
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     doc = viewer_template()

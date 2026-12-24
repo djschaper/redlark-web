@@ -18,6 +18,7 @@ import type {
   ViewMode,
 } from './types'
 import { highlightChords } from './chordColor'
+import { exportChordColors } from './colors'
 import { FROM_DEVICE_HEADER, SOURCE_EVENT } from './offline'
 
 /** Shown when a request can't reach the server at all (no signal, or the server is down). */
@@ -130,6 +131,19 @@ async function download(method: string, url: string, body?: unknown): Promise<Do
   return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1]) : 'download' }
 }
 
+/** Settings > Chord color and Colors, for printouts, PDFs and exported pages. */
+function chordOptions(): { highlight_chords: boolean; chord_color?: string; chord_color_dark?: string } {
+  const on = highlightChords()
+  const colors = on ? exportChordColors() : null
+  return colors ? { highlight_chords: on, chord_color: colors[0], chord_color_dark: colors[1] } : { highlight_chords: on }
+}
+
+function chordQuery(): string {
+  return Object.entries(chordOptions())
+    .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+    .join('&')
+}
+
 export const api = {
   info: () => request<AppInfo>('GET', '/api/info'),
   login: (email: string, password: string) => request<{ user: AppInfo['user'] }>('POST', '/api/auth/login', { email, password }),
@@ -204,12 +218,12 @@ export const api = {
   exportSong: (libId: string, songId: string, format: ExportFormat, key: string, mode: ViewMode) =>
     download(
       'GET',
-      `${lib(libId)}/songs/${enc(songId)}/export?format=${format}&key=${enc(key)}&mode=${mode}&highlight_chords=${highlightChords()}`,
+      `${lib(libId)}/songs/${enc(songId)}/export?format=${format}&key=${enc(key)}&mode=${mode}&${chordQuery()}`,
     ),
   export: (libId: string, req: ExportRequest) =>
-    download('POST', `${lib(libId)}/export`, { highlight_chords: highlightChords(), ...req }),
+    download('POST', `${lib(libId)}/export`, { ...chordOptions(), ...req }),
   exportText: async (libId: string, req: ExportRequest) =>
-    (await download('POST', `${lib(libId)}/export`, { highlight_chords: highlightChords(), ...req })).blob.text(),
+    (await download('POST', `${lib(libId)}/export`, { ...chordOptions(), ...req })).blob.text(),
 
   importFiles: (libId: string, files: File[], commit: boolean, decisions: Record<string, string> = {}) => {
     const form = new FormData()
