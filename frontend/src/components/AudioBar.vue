@@ -34,11 +34,19 @@ const name = (a: Attachment) => a.label || a.filename
 .audio-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  background: var(--accent-dark);
-  color: white;
-  font-size: 14px;
+  gap: 10px;
+  padding: 6px 12px;
+  background: var(--surface);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.audio-bar-icon {
+  color: var(--accent);
+  font-size: 15px;
 }
 
 .audio-bar-name {
@@ -50,17 +58,18 @@ const name = (a: Attachment) => a.label || a.filename
 
 .audio-bar-select {
   max-width: 35%;
-  border: none;
-  border-radius: 2px;
-  background: var(--accent);
-  color: white;
-  padding: 2px;
+  height: 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 0 6px;
 }
 
 .audio-bar-player {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 36px;
 }
 
 @media print {

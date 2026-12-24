@@ -134,8 +134,12 @@ function size(bytes: number): string {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--item-border);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.attachment-row > .icon {
+  color: var(--text-2);
 }
 
 .attachment-name {
@@ -155,9 +159,20 @@ function size(bytes: number): string {
 .icon-btn {
   background: none;
   border: none;
-  color: inherit;
+  border-radius: var(--radius);
+  color: var(--text-2);
   cursor: pointer;
-  padding: 4px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--text);
 }
 
 .icon-btn:disabled {

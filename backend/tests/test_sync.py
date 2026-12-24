@@ -78,3 +78,17 @@ def test_old_settings_with_connection_mode_still_load(tmp_path, monkeypatch):
     assert s.online_url == "https://r.example.org" and s.display_mode == "dark"
     store.save(s)
     assert "connection" not in (tmp_path / "settings.json").read_text()
+
+
+def test_theme_defaults_to_system_and_old_files_load(tmp_path, monkeypatch):
+    from redlark.local_settings import LocalSettingsStore
+
+    monkeypatch.setenv("REDLARK_SKIP_V1_IMPORT", "1")
+    # A settings file from before the theme setting: light/dark only, so the theme follows the device.
+    (tmp_path / "settings.json").write_text('{"display_mode": "light"}')
+    store = LocalSettingsStore(tmp_path)
+    s = store.load()
+    assert s.theme == "system"
+    s.theme = "dark"
+    store.save(s)
+    assert store.load().theme == "dark"

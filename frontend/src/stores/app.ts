@@ -1,9 +1,9 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '../lib/api'
-import type { AppInfo, LibraryInfo, SongSummary, ViewMode } from '../lib/types'
+import type { AppInfo, LibraryInfo, SongSummary, Theme, ViewMode } from '../lib/types'
 
-const LS_DARK = 'redlark.dark'
+const LS_THEME = 'redlark.theme'
 const LS_VIEW = 'redlark.view'
 const LS_LIB = 'redlark.library'
 
@@ -13,6 +13,16 @@ function lsGet(key: string): string | null {
   } catch {
     return null
   }
+}
+
+const THEMES: Theme[] = ['system', 'light', 'dark']
+
+// The device's own light/dark setting, kept up to date while the app is open.
+function systemDarkRef() {
+  const mq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null
+  const r = ref(!!mq?.matches)
+  mq?.addEventListener?.('change', (e) => (r.value = e.matches))
+  return r
 }
 
 function lsSet(key: string, value: string): void {
@@ -29,7 +39,15 @@ export const useAppStore = defineStore('app', () => {
   const libraryId = ref<string>('')
   const songs = ref<SongSummary[]>([])
   const songsLoading = ref(false)
-  const dark = ref(lsGet(LS_DARK) === '1')
+  // Theme: 'system' (the default) follows the device; 'light' or 'dark' overrides it.
+  const storedTheme = lsGet(LS_THEME) as Theme | null
+  const theme = ref<Theme>(storedTheme && THEMES.includes(storedTheme) ? storedTheme : 'system')
+  const systemDark = systemDarkRef()
+  // Setting `dark` (the moon button) picks Light or Dark explicitly.
+  const dark = computed<boolean>({
+    get: () => (theme.value === 'system' ? systemDark.value : theme.value === 'dark'),
+    set: (v) => (theme.value = v ? 'dark' : 'light'),
+  })
   const view = ref<ViewMode>((lsGet(LS_VIEW) as ViewMode) || 'chords')
   const toast = ref<{ text: string; error: boolean } | null>(null)
   let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -40,7 +58,7 @@ export const useAppStore = defineStore('app', () => {
   const canEdit = computed(() => !!library.value && library.value.role !== 'viewer')
   const needsLogin = computed(() => info.value?.mode === 'server' && !info.value.user)
 
-  watch(dark, (v) => lsSet(LS_DARK, v ? '1' : '0'))
+  watch(theme, (v) => lsSet(LS_THEME, v))
   watch(view, (v) => lsSet(LS_VIEW, v))
   watch(libraryId, (v) => {
     if (v) lsSet(LS_LIB, v)
@@ -61,7 +79,9 @@ export const useAppStore = defineStore('app', () => {
 
   async function load() {
     info.value = await api.info()
-    if (lsGet(LS_DARK) === null && info.value.display_mode) dark.value = info.value.display_mode === 'dark'
+    // Desktop app: the theme saved in its settings file, unless this window already has one.
+    const saved = info.value.theme
+    if (storedTheme === null && saved && THEMES.includes(saved)) theme.value = saved
     if (lsGet(LS_VIEW) === null && info.value.default_view) view.value = info.value.default_view
     if (needsLogin.value) return
     await loadLibraries()
@@ -111,7 +131,7 @@ export const useAppStore = defineStore('app', () => {
   })
 
   return {
-    info, libraries, libraryId, songs, songsLoading, dark, view, toast,
+    info, libraries, libraryId, songs, songsLoading, theme, dark, view, toast,
     isLocal, user, library, canEdit, needsLogin,
     load, loadLibraries, loadSongs, logout, notify, fail,
   }

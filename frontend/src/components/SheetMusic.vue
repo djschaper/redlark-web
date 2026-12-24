@@ -48,7 +48,9 @@ const inline = nav.pdfViewerEnabled !== false && !window.matchMedia('(pointer: c
 }
 
 .sheet-music-pick {
-  padding: 6px 10px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
 }
 
 .sheet-music-frame {

@@ -7,6 +7,7 @@ import type {
   SongPayload,
   SongSetData,
   SongSummary,
+  Theme,
   ViewMode,
 } from './types'
 
@@ -211,6 +212,7 @@ export interface LocalLibrary {
 export interface LocalSettings {
   online_url: string
   display_mode: 'light' | 'dark'
+  theme: Theme
   default_view: ViewMode
   libraries: LocalLibrary[]
   active_library: string

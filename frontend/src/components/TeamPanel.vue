@@ -25,7 +25,8 @@ watch(() => [app.libraryId, app.info?.mode], load, { immediate: true })
     <ul class="object-list team-list">
       <template v-if="!app.isLocal">
         <li v-for="m in members" :key="m.id" class="member">
-          <span>{{ m.name || m.email }}</span>
+          <span class="member-avatar" aria-hidden="true">{{ (m.name || m.email).trim().charAt(0).toUpperCase() }}</span>
+          <span class="member-name">{{ m.name || m.email }}</span>
           <span class="role">{{ m.role }}</span>
         </li>
       </template>
@@ -38,22 +39,59 @@ watch(() => [app.libraryId, app.info?.mode], load, { immediate: true })
 
 <style>
 #team {
-  flex: 1;
-  min-height: 200px;
-  margin: 0 0 5px;
+  flex: 0 1 220px;
+  min-height: 140px;
+}
+
+.team-list {
+  min-height: 0;
+  gap: 0;
 }
 
 .member {
   display: flex;
-  justify-content: space-between;
-  padding: 4px 6px;
-  color: var(--item-text);
-  border-bottom: 1px solid var(--item-border);
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 4px;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.member:last-child {
+  border-bottom: 0;
+}
+
+.member-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.member-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .member .role {
-  color: var(--key);
-  font-size: small;
+  color: var(--text-2);
+  font-size: 12px;
   text-transform: capitalize;
+}
+
+.team-list .drop-hint {
+  border: 0;
 }
 </style>

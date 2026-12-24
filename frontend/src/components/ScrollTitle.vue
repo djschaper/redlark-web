@@ -43,8 +43,8 @@ function reset() {
 }
 
 .song-title {
-  padding-left: 5px;
-  font-size: medium;
+  padding-left: 2px;
+  font-size: inherit;
   white-space: nowrap;
   position: relative;
   left: 0;

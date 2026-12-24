@@ -27,7 +27,9 @@ class LocalLibrary(BaseModel):
 class LocalSettings(BaseModel):
     # Online Redlark that local libraries sync with (the app itself always runs locally).
     online_url: str = ""
-    display_mode: Literal["light", "dark"] = "light"
+    display_mode: Literal["light", "dark"] = "light"  # pre-theme setting, kept for older builds
+    # Light/dark: "system" follows the device (the default); "light" or "dark" overrides it.
+    theme: Literal["system", "light", "dark"] = "system"
     default_view: Literal["chords", "lyrics"] = "chords"
     libraries: list[LocalLibrary] = Field(default_factory=list)
     active_library: str = ""
@@ -88,4 +90,5 @@ class LocalSettingsStore:
             settings.active_library = lib.id
         if old.get("display-mode") == "dark":
             settings.display_mode = "dark"
+            settings.theme = "dark"
         return True

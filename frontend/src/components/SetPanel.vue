@@ -178,21 +178,27 @@ function onChange() {
 
 <template>
   <div id="set" class="panel">
-    <h2>Set <span v-if="busy" class="mini-loader"></span></h2>
+    <h2>
+      Set
+      <span v-if="set.dirty && set.entries.length" class="chip warn">Unsaved</span>
+      <span v-if="busy" class="mini-loader"></span>
+      <span class="spacer"></span>
+      <button class="dark-button" title="Open a set" aria-label="Open a set" @click="showSets"><Icon name="folderOpen" /></button>
+      <button class="dark-button" title="New set" aria-label="New set" @click="newSet"><Icon name="fileMedical" /></button>
+    </h2>
     <div class="slider" :class="{ opening }">
       <div class="slide" id="edit-set-view">
         <div class="toolbar" id="edit-set-tools">
-          <input id="set-name" ref="nameInput" v-model="set.name" type="text" placeholder="Unsaved Set" @input="set.dirty = true" />
+          <input id="set-name" ref="nameInput" v-model="set.name" class="text-input" type="text" placeholder="Unsaved set"
+            aria-label="Set name" @input="set.dirty = true" />
           <button
-            class="dark-button"
-            title="Save set"
+            class="btn"
+            title="Save set (Ctrl+S)"
             :disabled="!set.canSave || set.saving || !app.canEdit"
             @click="set.save()"
           >
-            <Icon name="save" />
+            Save
           </button>
-          <button class="dark-button" title="Open set" @click="showSets"><Icon name="folderOpen" /></button>
-          <button class="dark-button" title="New set" @click="newSet"><Icon name="fileMedical" /></button>
         </div>
         <draggable
           v-model="set.entries"
@@ -205,22 +211,24 @@ function onChange() {
           :animation="150"
           @change="onChange"
         >
-          <template #item="{ element: e }">
+          <template #item="{ element: e, index }">
             <li class="song" :class="{ selected: set.selectedUid === e.uid }">
               <span class="grip" title="Drag to reorder"><Icon name="grip" /></span>
+              <span class="set-num">{{ index + 1 }}</span>
               <ScrollTitle class="song-title-container" :text="e.title" @click="previewEntry(e)" />
               <select
                 class="key"
                 :class="{ unset: !isValidKey(e.key) }"
                 :value="isValidKey(e.key) ? e.key : ''"
                 title="Key"
+                aria-label="Key"
                 @change="onKey(e, ($event.target as HTMLSelectElement).value)"
               >
                 <option value="" disabled>-</option>
                 <option v-for="k in keysFor(e)" :key="k" :value="k">{{ k }}</option>
               </select>
-              <button class="remove" title="Remove from set" @click="set.remove(e.uid)">
-                <Icon name="circleMinus" />
+              <button class="remove" title="Remove from set" aria-label="Remove from set" @click="set.remove(e.uid)">
+                <Icon name="xmark" />
               </button>
             </li>
           </template>
@@ -229,18 +237,19 @@ function onChange() {
           </template>
         </draggable>
         <div class="toolbar" id="export-set-tools">
-          <button class="dark-button" title="Print set" :disabled="!set.canExport || busy" @click="doPrint">
+          <button class="dark-button" title="Print set" aria-label="Print set" :disabled="!set.canExport || busy" @click="doPrint">
             <Icon name="print" />
           </button>
-          <button class="dark-button" title="Save set as PDF" :disabled="!set.canExport || busy" @click="doExport('pdf')">
-            <Icon name="filePdf" />
-          </button>
-          <button class="dark-button" title="Copy set table" :disabled="!set.canExport || busy" @click="copyTable">
+          <button class="dark-button" title="Copy set table" aria-label="Copy set table" :disabled="!set.canExport || busy" @click="copyTable">
             <Icon name="copy" />
           </button>
+          <span class="spacer"></span>
+          <button class="btn secondary small" title="Save set as PDF" :disabled="!set.canExport || busy" @click="doExport('pdf')">
+            Save PDF
+          </button>
           <span class="export-menu">
-            <button class="dark-button" title="More exports…" :disabled="!set.canExport || busy" @click="exportOpen = !exportOpen">
-              <Icon name="fileExport" />
+            <button class="btn secondary small" title="More exports…" :aria-expanded="exportOpen" :disabled="!set.canExport || busy" @click="exportOpen = !exportOpen">
+              Export <Icon name="chevronDown" />
             </button>
             <div v-if="exportOpen" class="menu-popover up" @mouseleave="exportOpen = false">
               <button @click="doExport('pdf', 'chords')"><Icon name="filePdf" /> PDF with chords</button>
@@ -256,8 +265,8 @@ function onChange() {
 
       <div class="slide" id="open-set-view">
         <div class="toolbar">
-          <button class="dark-button" title="Back" @click="opening = false"><Icon name="arrowLeft" /></button>
-          <input v-model="setFilter" class="set-filter" type="search" placeholder="Find a set" />
+          <button class="dark-button" title="Back" aria-label="Back to the set" @click="opening = false"><Icon name="arrowLeft" /></button>
+          <input v-model="setFilter" class="set-filter text-input" type="search" placeholder="Find a set" aria-label="Find a set" />
         </div>
         <ul id="set-list" class="object-list">
           <div v-if="setsLoading" class="loader"></div>
@@ -275,8 +284,6 @@ function onChange() {
 #set {
   flex: 1;
   min-height: 200px;
-  margin-left: 0;
-  margin-right: 0;
 }
 
 .slider {
@@ -285,11 +292,17 @@ function onChange() {
   display: flex;
   width: calc(200% + 20px);
   gap: 20px;
-  transition: transform 0.3s;
+  transition: transform 0.25s ease;
 }
 
 .slider.opening {
   transform: translateX(calc(-50% - 10px));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slider {
+    transition: none;
+  }
 }
 
 .slide {
@@ -303,131 +316,153 @@ function onChange() {
 .set-filter {
   flex-grow: 1;
   min-width: 0;
-  border: none;
-  border-bottom: 1px solid var(--muted);
-  font-style: italic;
-  font-size: medium;
-  background-color: transparent;
-  color: var(--text);
-  padding: 4px 2px;
-}
-
-/* No focus ring, like the song search (beats the global :focus-visible rule regardless of order). */
-#set-name:focus-visible,
-.set-filter:focus-visible {
-  outline: none;
+  font-weight: 500;
 }
 
 #set-song-list {
-  padding-bottom: 30px;
+  padding-bottom: 24px;
 }
 
 #set-song-list .song {
-  padding-right: 2px;
+  padding: 0 2px 0 0;
 }
 
 .grip {
-  color: var(--muted);
-  padding: 0 4px 0 6px;
+  color: var(--text-3);
+  padding: 0 2px 0 4px;
   cursor: grab;
   display: inline-flex;
+  font-size: 13px;
   touch-action: none;
 }
 
+.set-num {
+  width: 20px;
+  flex-shrink: 0;
+  text-align: right;
+  padding-right: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
 select.key {
-  font-weight: bold;
-  color: var(--key);
-  background: transparent;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--accent-text);
+  background: var(--accent-soft);
   border: none;
-  font-size: medium;
-  padding: 0 2px;
+  border-radius: 6px;
+  height: 26px;
+  padding: 0 6px;
+  margin-left: 4px;
   cursor: pointer;
   appearance: none;
   text-align: center;
-  min-width: 2.2em;
+  min-width: 2.6em;
+}
+
+select.key:hover {
+  filter: brightness(0.96);
 }
 
 select.key.unset {
-  color: var(--muted);
+  color: var(--text-2);
+  background: var(--bg);
 }
 
 select.key option {
-  color: black;
-  background: white;
+  color: #17202b;
+  background: #ffffff;
 }
 
 .song .remove {
-  display: none;
-  padding: 3px;
+  visibility: hidden;
+  width: 28px;
+  height: 28px;
+  margin-left: 2px;
   background: none;
   border: none;
-  color: var(--dark-button);
+  border-radius: 6px;
+  color: var(--text-2);
+  font-size: 13px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-#set-song-list .song:hover .remove {
-  display: inline-flex;
+.song .remove:hover {
+  background: var(--hover-bg);
+  color: var(--danger-text);
+}
+
+#set-song-list .song:hover .remove,
+.song .remove:focus-visible {
+  visibility: visible;
 }
 
 .drop-hint {
-  color: var(--muted);
-  font-style: italic;
+  color: var(--text-2);
   text-align: center;
-  padding: 16px 8px;
+  padding: 20px 8px;
+  margin: 4px 0;
   list-style: none;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
 }
 
 #export-set-tools {
-  padding-top: 10px;
-  justify-content: center;
+  margin: 8px -12px -12px;
+  padding: 8px 12px;
+  width: auto;
+  border-top: 1px solid var(--border);
+}
+
+#export-set-tools .btn .icon {
+  font-size: 11px;
 }
 
 .menu-popover.up {
-  top: auto;
-  bottom: 100%;
-  left: 50%;
-  right: auto;
-  transform: translateX(-50%);
-  border-radius: 5px;
+  right: 0;
 }
 
 .set {
-  padding: 6px 3px;
-  border-bottom: solid rgba(0, 0, 0, 0.05) 1px;
-  color: var(--item-text);
+  min-height: 38px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  color: var(--text);
   cursor: pointer;
   display: flex;
+  flex-shrink: 0;
 }
 
 .set:hover {
-  background-color: var(--hover);
-}
-
-.mini-loader {
-  width: 14px;
-  height: 14px;
-  border: 3px solid transparent;
-  border-top-color: #3498db;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
+  background-color: var(--row-hover);
 }
 
 @media (max-width: 900px) {
+  #set-song-list .song {
+    min-height: 48px;
+  }
   #set-song-list .song .remove {
-    display: inline-flex;
-    font-size: 18px;
-    padding: 8px 10px;
+    visibility: visible;
+    width: 40px;
+    height: 40px;
+    font-size: 17px;
   }
   .grip {
-    font-size: 18px;
-    padding: 8px 8px;
+    font-size: 17px;
+    padding: 8px 6px;
   }
   select.key {
-    font-size: 1.1em;
-    padding: 6px;
+    height: 34px;
+    font-size: 15px;
   }
   .set {
-    padding: 12px 6px;
+    min-height: 48px;
   }
 }
 </style>

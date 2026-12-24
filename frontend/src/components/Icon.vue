@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Inline Font Awesome Free SVGs (CC BY 4.0) — no webfont, so exported HTML stays small.
 import print from '@fortawesome/fontawesome-free/svgs/solid/print.svg?raw'
+import chevronDown from '@fortawesome/fontawesome-free/svgs/solid/chevron-down.svg?raw'
 import filePdf from '@fortawesome/fontawesome-free/svgs/solid/file-pdf.svg?raw'
 import fileExport from '@fortawesome/fontawesome-free/svgs/solid/file-export.svg?raw'
 import moonRegular from '@fortawesome/fontawesome-free/svgs/regular/moon.svg?raw'
@@ -45,6 +46,7 @@ import arrowDown from '@fortawesome/fontawesome-free/svgs/solid/arrow-down.svg?r
 import { computed } from 'vue'
 
 const ICONS = {
+  chevronDown,
   print, filePdf, fileExport, moonRegular, moonSolid, youtube, save, folderOpen, fileMedical, copy, arrowLeft,
   circle, circleMinus, circleUser, gear, logout, search, plus, pen, music, alignLeft, grip, download, upload,
   list, xmark, rotate, bars, users, trash, fileCode, fileLines, expand, compress, chevronLeft, chevronRight,

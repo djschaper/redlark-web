@@ -105,6 +105,7 @@ export interface AppInfo {
   user: User | null
   allow_signup: boolean
   display_mode?: 'light' | 'dark'
+  theme?: Theme
   default_view?: 'chords' | 'lyrics'
   active_library?: string
 }
@@ -120,3 +121,6 @@ export interface StandaloneData {
   print: boolean
   dark: boolean
 }
+
+/** Light/dark setting. 'system' follows the device. */
+export type Theme = 'system' | 'light' | 'dark'
