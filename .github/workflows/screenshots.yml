@@ -1,9 +1,11 @@
 name: Screenshots
 
-# Takes screenshots of Redlark's main screens on every pull request, with sample data, so the
-# change can be looked at without running it. The pictures are kept as a download on this run's
-# page and, for pull requests from this repository, posted in one comment on the pull request
-# (stored on the pr-screenshots branch, which is never merged).
+# Takes screenshots of Redlark with sample data on every pull request, so the change can be looked
+# at without running it. Only the screens that show a file the pull request changes are captured
+# (see the lists at the top of backend/scripts/screenshots.py); a manual run captures them all.
+# The pictures are kept as a download on this run's page and, for pull requests from this
+# repository, posted in one comment on the pull request (stored on the pr-screenshots branch,
+# which is never merged).
 
 on:
   pull_request:
@@ -32,13 +34,23 @@ jobs:
         run: |
           (cd frontend && npm ci && npm run build)
           (cd backend && uv sync && uv run playwright install --with-deps chromium)
+      - name: List the files this pull request changes
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
       - name: Take screenshots
         working-directory: backend
-        run: uv run python scripts/screenshots.py "$RUNNER_TEMP/shots"
+        run: |
+          changed=()
+          if [ -f "$RUNNER_TEMP/changed.txt" ]; then changed=(--changed "$RUNNER_TEMP/changed.txt"); fi
+          uv run python scripts/screenshots.py "$RUNNER_TEMP/shots" "${changed[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
           path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
       - name: Post them on the pull request
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
         env:
@@ -49,6 +61,16 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- redlark-screenshots -->")))][0].id // empty')
+          if [ ! -s "$SHOTS/index.md" ]; then
+            # No screen shows a changed file. Say so on an earlier comment, if there is one.
+            if [ -n "$id" ]; then
+              printf '<!-- redlark-screenshots -->\n### Screenshots at %s\n\nNo screens changed.\n' "${SHA:0:7}" > "$RUNNER_TEMP/comment.md"
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+            fi
+            exit 0
+          fi
           dir="pr-$PR/${SHA:0:7}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -75,7 +97,7 @@ jobs:
             echo "<!-- redlark-screenshots -->"
             echo "### Screenshots at ${SHA:0:7}"
             echo
-            echo "Sample data, light theme. Updated on every push; all files are on [this run]($RUN_URL)."
+            echo "Sample data, light theme, only the screens this pull request changes. Updated on every push; all files are on [this run]($RUN_URL)."
             while IFS=$'\t' read -r name caption; do
               echo
               echo "**$caption**"
@@ -83,8 +105,6 @@ jobs:
               echo "<img src=\"$base/$name\" alt=\"$caption\" width=\"$([[ $name == phone-* ]] && echo 300 || echo 800)\">"
             done < "$SHOTS/index.md"
           } > "$RUNNER_TEMP/comment.md"
-          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
-            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- redlark-screenshots -->")))][0].id // empty')
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
           else

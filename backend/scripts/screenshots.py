@@ -5,14 +5,18 @@ people and teams, then captures each screen with Playwright's Chromium. The fron
 built first (``npm run build`` in frontend/).
 
     uv run playwright install chromium
-    uv run python scripts/screenshots.py OUT_DIR [--seed-only]
+    uv run python scripts/screenshots.py OUT_DIR [--changed FILE] [--seed-only]
 
+``--changed FILE`` takes a list of changed paths (one per line, from the repository root) and
+captures only the screens that show one of them, so a pull request gets pictures of what it
+changed and not the whole app. Without it, every screen is captured.
 ``--seed-only`` starts the app and loads the sample data without a browser (to check the data).
 Writes OUT_DIR/*.png and OUT_DIR/index.md (one line per picture: file name and caption).
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import socket
 import subprocess
@@ -60,6 +64,53 @@ GUESTS = ["Guest drummer", "Morgan (sound)"]
 # Made-up CCLI numbers for the song usage report picture; the last two songs are left without one.
 SAMPLE_CCLI = ["1000001", "1000002", "1000003"]
 REPORT_RANGE = ("2026-12-01", "2027-01-31")
+
+
+# Which files each screen shows, so a pull request only gets pictures of the screens it changes.
+# A path ending in "/" covers everything under it. A change to a file in EVERY_SCREEN shows all.
+EVERY_SCREEN = (
+    "frontend/src/styles/",
+    "frontend/src/App.vue",
+    "frontend/src/main.ts",
+    "frontend/src/components/NavHeader.vue",
+    "frontend/src/components/Icon.vue",
+    "frontend/index.html",
+    "frontend/package-lock.json",
+)
+SET_VIEW = (
+    "frontend/src/views/HomeView.vue",
+    "frontend/src/components/SetPanel.vue",
+    "frontend/src/components/TeamPanel.vue",
+    "frontend/src/components/SongList.vue",
+    "frontend/src/stores/set.ts",
+)
+SONG_VIEW = (
+    "frontend/src/components/PreviewPanel.vue",
+    "frontend/src/components/SongSheet.vue",
+    "frontend/src/components/SongToolbar.vue",
+    "frontend/src/lib/swipe.ts",
+    "frontend/src/stores/preview.ts",
+)
+TEAMS_PAGE = ("frontend/src/views/OrgView.vue",)
+LIBRARY_PAGE = ("frontend/src/views/LibraryView.vue",)
+REPORTS_PAGE = (
+    "frontend/src/views/ReportsView.vue",
+    "frontend/src/components/UsageReport.vue",
+    "frontend/src/lib/reports.ts",
+    "backend/redlark/core/usage_report.py",
+    "backend/redlark/api/reports.py",
+)
+
+
+def _covers(sources: tuple[str, ...], path: str) -> bool:
+    return any(path == s or (s.endswith("/") and path.startswith(s)) for s in sources)
+
+
+def screen_filter(changed: list[str] | None):
+    """A test for which screens to capture: all of them, or those showing a changed file."""
+    if changed is None or any(_covers(EVERY_SCREEN, p) for p in changed):
+        return lambda sources: True
+    return lambda sources: any(_covers(sources, p) for p in changed)
 
 
 def _free_port() -> int:
@@ -162,10 +213,12 @@ def seed(base: str) -> None:
     _ok(c.put(f"/api/libraries/{lib_id}/sets/{set_id}/roster", json={"team_id": sunday["id"], "person_ids": roster}))
 
 
-def capture(base: str, out: Path) -> list[tuple[str, str]]:
+def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
     from playwright.sync_api import sync_playwright
 
     shots: list[tuple[str, str]] = []
+    if not any(want(s) for s in (SET_VIEW, SONG_VIEW, TEAMS_PAGE, LIBRARY_PAGE, REPORTS_PAGE)):
+        return shots
 
     def snap(page, name: str, caption: str, full: bool = False) -> None:
         page.wait_for_load_state("networkidle")
@@ -193,25 +246,34 @@ def capture(base: str, out: Path) -> list[tuple[str, str]]:
             page.keyboard.press("Enter")
             page.wait_for_url(lambda u: "/login" not in u)
 
-            page.goto(f"{base}/sets")
-            page.locator("#set-list li.set", has_text=SET_NAME).click()
-            page.locator("#set-song-list li.song").first.wait_for()
-            page.locator("#team .member").first.wait_for()
-            if mobile:
-                snap(page, f"{label}-set.png", "Set tab on a phone, with this week's team")
-            else:
-                snap(page, f"{label}-set-team.png", "Songs, the open set and its Team panel (desktop)")
+            if want(SET_VIEW):
+                page.goto(f"{base}/sets")
+                page.locator("#set-list li.set", has_text=SET_NAME).click()
+                page.locator("#set-song-list li.song").first.wait_for()
+                page.locator("#team .member").first.wait_for()
+                if mobile:
+                    snap(page, f"{label}-set.png", "Set tab on a phone, with this week's team")
+                else:
+                    snap(page, f"{label}-set-team.png", "Songs, the open set and its Team panel (desktop)")
 
-            page.goto(f"{base}/org")
-            page.get_by_text("Sunday band").first.wait_for()
-            snap(page, f"{label}-teams-page.png", f"Teams page: teams, people and members ({label})", full=True)
-            if not mobile:
-                page.get_by_role("button", name="Edit").first.click()
-                page.locator(".team-editor").wait_for()
-                snap(page, f"{label}-team-editor.png", "Editing a team (desktop)", full=True)
+            if mobile and want(SONG_VIEW):
+                swipe_through_set(ctx, page, base, label, snap)
+
+            if want(TEAMS_PAGE):
+                page.goto(f"{base}/org")
+                page.get_by_text("Sunday band").first.wait_for()
+                snap(page, f"{label}-teams-page.png", f"Teams page: teams, people and members ({label})", full=True)
+                if not mobile:
+                    page.get_by_role("button", name="Edit").first.click()
+                    page.locator(".team-editor").wait_for()
+                    snap(page, f"{label}-team-editor.png", "Editing a team (desktop)", full=True)
+            if not mobile and want(LIBRARY_PAGE):
                 page.goto(f"{base}/library")
                 snap(page, f"{label}-library.png", "Library page: who can use this library (desktop)", full=True)
 
+            if not want(REPORTS_PAGE):
+                ctx.close()
+                continue
             # Song usage report on the Reports page.
             page.goto(f"{base}/reports")
             report = page.locator("section.usage-report")
@@ -227,20 +289,73 @@ def capture(base: str, out: Path) -> list[tuple[str, str]]:
     return shots
 
 
+def swipe_through_set(ctx, page, base: str, label: str, snap) -> None:
+    """Open a set's first song on a phone and swipe through the set with real touch input.
+
+    Also checks the gesture: an up-and-down drag must leave the song alone, and a sideways swipe
+    must move to the next song and back (the run fails otherwise).
+    """
+    page.goto(f"{base}/sets")
+    page.locator("#set-list li.set", has_text=SET_NAME).click()
+    page.locator("#set-song-list li.song").first.locator(".song-title-container").click()
+    nav = page.locator(".set-nav-label")
+    nav.filter(has_text="1 / 4").wait_for()
+    snap(page, f"{label}-song-in-set.png", "Song tab on a phone: the first song of the set")
+
+    cdp = ctx.new_cdp_session(page)
+    box = page.locator(".swipe-area").bounding_box()
+    mid_y = box["y"] + box["height"] / 2
+
+    def drag(x0: float, y0: float, dx: float, dy: float, hold=None) -> None:
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x0, "y": y0, "id": 1}]})
+        for i in range(1, 11):
+            point = {"x": x0 + dx * i / 10, "y": y0 + dy * i / 10, "id": 1}
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [point]})
+            page.wait_for_timeout(16)
+        if hold:
+            hold()
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+    drag(box["x"] + box["width"] / 2, mid_y + 150, 0, -250)
+    page.wait_for_timeout(400)
+    if "1 / 4" not in nav.inner_text():
+        raise SystemExit("Scrolling up and down on the song changed the song")
+
+    start_x = box["x"] + box["width"] * 0.8
+    drag(
+        start_x,
+        mid_y,
+        -170,
+        8,
+        hold=lambda: snap(page, f"{label}-swipe-middle.png", "Swiping left: the song follows the finger"),
+    )
+    nav.filter(has_text="2 / 4").wait_for(timeout=5000)
+    page.wait_for_timeout(300)  # the next song slides in
+    snap(page, f"{label}-swipe-next.png", "After the swipe: the second song of the set")
+
+    drag(box["x"] + box["width"] * 0.2, mid_y, 170, 0)
+    nav.filter(has_text="1 / 4").wait_for(timeout=5000)
+
+
 def main() -> None:
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if len(args) != 1:
-        raise SystemExit(__doc__)
-    out = Path(args[0])
+    parser = argparse.ArgumentParser(description="Screenshots of Redlark for pull request review.")
+    parser.add_argument("out")
+    parser.add_argument("--changed", help="file listing the changed paths, one per line")
+    parser.add_argument("--seed-only", action="store_true")
+    opts = parser.parse_args()
+    changed = None
+    if opts.changed:
+        changed = [line.strip() for line in Path(opts.changed).read_text().splitlines() if line.strip()]
+    out = Path(opts.out)
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         proc, base = start_server(Path(tmp))
         try:
             seed(base)
-            if "--seed-only" in sys.argv:
+            if opts.seed_only:
                 print(f"Seeded {base}")
                 return
-            shots = capture(base, out)
+            shots = capture(base, out, screen_filter(changed))
         finally:
             proc.terminate()
             proc.wait(timeout=10)
