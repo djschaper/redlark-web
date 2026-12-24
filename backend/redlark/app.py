@@ -23,12 +23,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Redlark", version=__version__)
     app.state.ctx = AppContext(settings)
 
-    from .api import account, attachments, library, orgs, sync
+    from .api import account, attachments, library, orgs, reports, sync
 
     app.include_router(account.router)
     app.include_router(library.router)
     app.include_router(orgs.router)
     app.include_router(attachments.router)
+    app.include_router(reports.router)
     app.include_router(sync.router)
 
     @app.exception_handler(PermissionError)

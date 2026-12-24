@@ -17,6 +17,7 @@ const router = createRouter({
     { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue') },
     { path: '/libraries', name: 'libraries', component: () => import('./views/LibrariesView.vue') },
     { path: '/org', name: 'org', component: () => import('./views/OrgView.vue') },
+    { path: '/reports', name: 'reports', component: () => import('./views/ReportsView.vue') },
     { path: '/songs/new', name: 'new-song', component: () => import('./views/SongEditView.vue') },
     { path: '/songs/:id/edit', name: 'edit-song', component: () => import('./views/SongEditView.vue'), props: true },
     { path: '/:pathMatch(.*)*', redirect: '/' },

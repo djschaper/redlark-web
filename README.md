@@ -26,6 +26,8 @@ listed so you can choose which version to keep. Deletions are not synced.
   individually, as folders, or zipped
 - **Export** one song, a selection, a set, or the whole library as **OpenSong**, **ChordPro**,
   **PDF** (chords or lyrics only) or a **self-contained HTML** page (with its own key selector)
+- **Reports** tab: **song usage** for a date range, each song used in the dated sets with its CCLI
+  number, sets used and dates, for reporting to CCLI; download as CSV or print
 - Song editor (OpenSong or ChordPro syntax)
 - Phone-friendly layout: below 900px the Songs / Set / Preview panels become tabs
 - **Installable app with offline sets** (the website): add Redlark to a phone's home screen (or

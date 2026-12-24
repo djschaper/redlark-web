@@ -26,6 +26,7 @@ import grip from '@fortawesome/fontawesome-free/svgs/solid/grip-vertical.svg?raw
 import download from '@fortawesome/fontawesome-free/svgs/solid/download.svg?raw'
 import upload from '@fortawesome/fontawesome-free/svgs/solid/upload.svg?raw'
 import list from '@fortawesome/fontawesome-free/svgs/solid/list.svg?raw'
+import chartSimple from '@fortawesome/fontawesome-free/svgs/solid/chart-simple.svg?raw'
 import xmark from '@fortawesome/fontawesome-free/svgs/solid/xmark.svg?raw'
 import rotate from '@fortawesome/fontawesome-free/svgs/solid/rotate.svg?raw'
 import bars from '@fortawesome/fontawesome-free/svgs/solid/bars.svg?raw'
@@ -55,7 +56,7 @@ const ICONS = {
   chevronDown,
   print, filePdf, fileExport, moonRegular, moonSolid, youtube, save, folderOpen, fileMedical, copy, arrowLeft,
   circle, circleMinus, circleUser, gear, logout, search, plus, pen, music, alignLeft, grip, download, upload,
-  list, xmark, rotate, bars, users, trash, fileCode, fileLines, expand, compress, chevronLeft, chevronRight,
+  list, chartSimple, xmark, rotate, bars, users, trash, fileCode, fileLines, expand, compress, chevronLeft, chevronRight,
   headphones, paperclip, bookOpen, fileAudio, arrowUp, arrowDown,
   tag, tags,
   cloudArrowDown, mobileScreen, arrowUpFromBracket, squarePlus,

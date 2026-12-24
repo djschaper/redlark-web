@@ -57,6 +57,9 @@ MEMBERS = [
     ("riley@example.org", "Riley Chen", "viewer"),
 ]
 GUESTS = ["Guest drummer", "Morgan (sound)"]
+# Made-up CCLI numbers for the song usage report picture; the last two songs are left without one.
+SAMPLE_CCLI = ["1000001", "1000002", "1000003"]
+REPORT_RANGE = ("2026-12-01", "2027-01-31")
 
 
 def _free_port() -> int:
@@ -110,17 +113,21 @@ def seed(base: str) -> None:
     lib = _ok(c.get("/api/libraries"))[0]
     lib_id, org_id = lib["id"], lib.get("org_id")
     song_ids = []
-    for title, author, key, lyrics in SONGS:
+    for i, (title, author, key, lyrics) in enumerate(SONGS):
+        ccli = SAMPLE_CCLI[i] if i < len(SAMPLE_CCLI) else ""
         song_ids.append(
             _ok(
                 c.post(
                     f"/api/libraries/{lib_id}/songs",
-                    json={"title": title, "author": author, "key": key, "lyrics": lyrics},
+                    json={"title": title, "author": author, "key": key, "ccli": ccli, "lyrics": lyrics},
                 )
             )["id"]
         )
     items = [{"song_id": sid, "key": SONGS[i][2]} for i, sid in enumerate(song_ids[:4])]
+    _ok(c.post(f"/api/libraries/{lib_id}/sets", json={"name": "2026-12-20", "items": [items[1], items[3]]}))
     _ok(c.post(f"/api/libraries/{lib_id}/sets", json={"name": "2026-12-27", "items": items[:3]}))
+    last = {"song_id": song_ids[4], "key": SONGS[4][2]}
+    _ok(c.post(f"/api/libraries/{lib_id}/sets", json={"name": "Easter ideas", "items": [last]}))
     set_id = _ok(c.post(f"/api/libraries/{lib_id}/sets", json={"name": SET_NAME, "items": items}))["id"]
     for email, name, role in MEMBERS:
         _ok(
@@ -204,6 +211,17 @@ def capture(base: str, out: Path) -> list[tuple[str, str]]:
                 snap(page, f"{label}-team-editor.png", "Editing a team (desktop)", full=True)
                 page.goto(f"{base}/library")
                 snap(page, f"{label}-library.png", "Library page: who can use this library (desktop)", full=True)
+
+            # Song usage report on the Reports page.
+            page.goto(f"{base}/reports")
+            report = page.locator("section.usage-report")
+            report.locator("input[type=date]").nth(0).fill(REPORT_RANGE[0])
+            report.locator("input[type=date]").nth(1).fill(REPORT_RANGE[1])
+            report.get_by_role("button", name="Show report").click()
+            report.locator("table.usage-songs").wait_for()
+            for summary in report.locator("details summary").all():
+                summary.click()
+            snap(page, f"{label}-reports.png", f"Reports page: song usage for Dec 1 to Jan 31 ({label})", full=True)
             ctx.close()
         browser.close()
     return shots
