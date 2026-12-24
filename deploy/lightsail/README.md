@@ -109,10 +109,20 @@ Starting fresh instead: skip steps 1 to 4, run `docker compose up -d`, then
    {
      "Version": "2012-10-17",
      "Statement": [
-       { "Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::BUCKET-NAME/db/*" }
+       { "Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::BUCKET-NAME/db/*" },
+       { "Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::BUCKET-NAME/attachments/*" },
+       {
+         "Effect": "Allow",
+         "Action": "s3:ListBucket",
+         "Resource": "arn:aws:s3:::BUCKET-NAME",
+         "Condition": { "StringLike": { "s3:prefix": ["attachments/*"] } }
+       }
      ]
    }
    ```
+
+   The last two statements let the backup copy song attachments (audio and PDF files) to
+   `attachments/`. If you made the user before attachments existed, add them to its policy.
 
    Then create an access key for it (use case: **Application running outside AWS**).
 3. On the server, save the key, set `REDLARK_BACKUP_BUCKET` in `.env` to your bucket's name, and test:
@@ -129,6 +139,10 @@ Starting fresh instead: skip steps 1 to 4, run `docker compose up -d`, then
    ```
    15 10 * * * $HOME/redlark-web/deploy/lightsail/backup.sh >> $HOME/redlark-web/deploy/lightsail/backup.log 2>&1
    ```
+
+Attachments are kept in the bucket without the 30-day rule, since each file is sent once. To get
+them back on a new server, with an AWS key that can read the bucket (the backup key can't): `docker run --rm --volumes-from "$(docker compose ps -q app)" -v "$HOME/.aws:/root/.aws:ro" amazon/aws-cli s3 sync "s3://BUCKET-NAME/attachments/" /data/attachments`,
+then `docker compose exec -u 0 app chown -R redlark /data/attachments`.
 
 To restore: download a `.db.gz` into `import/`, `gunzip` it, rename it `redlark.db`, run
 `docker compose stop app`, then section 4's step 3 command with plain `redlark migrate` in place of

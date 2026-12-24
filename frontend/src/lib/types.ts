@@ -16,6 +16,20 @@ export interface SongSection {
   lines: SongLine[]
 }
 
+export interface Attachment {
+  id: string
+  song_id: string
+  kind: 'audio' | 'pdf'
+  filename: string
+  label: string
+  content_type: string
+  size_bytes: number
+  sha256: string
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
 export interface SongPayload {
   id: string
   uuid: string
@@ -36,6 +50,8 @@ export interface SongPayload {
   key_options: string[]
   sections: SongSection[]
   lyrics_sections: SongSection[]
+  /** Audio and PDF files on the song (the app's song API; not in exported documents). */
+  attachments?: Attachment[]
 }
 
 export interface SongSummary {
