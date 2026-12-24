@@ -157,6 +157,8 @@ export interface AppInfo {
 }
 
 export type ViewMode = 'chords' | 'lyrics'
+/** Song preview layout: standard text size (scrolls), or shrink to fit the whole song on screen. */
+export type SongLayout = 'standard' | 'fit'
 /** Song list rows: compact (title only) or with each song's tag chips. */
 export type SongListMode = 'compact' | 'tags'
 export type ExportFormat = 'opensong' | 'chordpro' | 'pdf' | 'html' | 'text'

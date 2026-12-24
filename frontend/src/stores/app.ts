@@ -1,13 +1,14 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '../lib/api'
-import type { AppInfo, LibraryInfo, SongListMode, SongSummary, Theme, ViewMode } from '../lib/types'
+import type { AppInfo, LibraryInfo, SongLayout, SongListMode, SongSummary, Theme, ViewMode } from '../lib/types'
 
 const LS_THEME = 'redlark.theme'
 const LS_VIEW = 'redlark.view'
 const LS_LIB = 'redlark.library' // the library last open
 const LS_DEFAULT_LIB = 'redlark.defaultLibrary' // the library to open first, chosen on the Libraries page
 const LS_SONG_LIST = 'redlark.songList'
+const LS_LAYOUT = 'redlark.layout' // song preview layout
 
 function lsGet(key: string): string | null {
   try {
@@ -52,6 +53,7 @@ export const useAppStore = defineStore('app', () => {
     set: (v) => (theme.value = v ? 'dark' : 'light'),
   })
   const view = ref<ViewMode>((lsGet(LS_VIEW) as ViewMode) || 'chords')
+  const layout = ref<SongLayout>(lsGet(LS_LAYOUT) === 'fit' ? 'fit' : 'standard')
   // Song list rows stay compact unless the user asks to see tag chips.
   const songListMode = ref<SongListMode>(lsGet(LS_SONG_LIST) === 'tags' ? 'tags' : 'compact')
   const songSearch = ref('')
@@ -67,6 +69,7 @@ export const useAppStore = defineStore('app', () => {
   watch(theme, (v) => lsSet(LS_THEME, v))
   watch(defaultLibraryId, (v) => lsSet(LS_DEFAULT_LIB, v))
   watch(view, (v) => lsSet(LS_VIEW, v))
+  watch(layout, (v) => lsSet(LS_LAYOUT, v))
   watch(songListMode, (v) => lsSet(LS_SONG_LIST, v))
   watch(libraryId, (v) => {
     if (v) lsSet(LS_LIB, v)
@@ -142,7 +145,7 @@ export const useAppStore = defineStore('app', () => {
   })
 
   return {
-    info, libraries, libraryId, defaultLibraryId, songs, songsLoading, theme, dark, view, songListMode, songSearch, toast,
+    info, libraries, libraryId, defaultLibraryId, songs, songsLoading, theme, dark, view, layout, songListMode, songSearch, toast,
     isLocal, user, library, canEdit, needsLogin,
     load, loadLibraries, loadSongs, logout, notify, fail,
   }

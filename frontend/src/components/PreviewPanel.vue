@@ -255,6 +255,9 @@ function edit() {
           :fullscreen="fs.active.value"
           :has-sheet-music="pdfFiles.length > 0"
           :sheet-music="showSheet && pdfFiles.length > 0"
+          can-fit
+          :fit="app.layout === 'fit'"
+          @update:fit="(f) => (app.layout = f ? 'fit' : 'standard')"
           @update:sheet-music="(v) => (showSheet = v)"
           @update:song-key="preview.changeKey"
           @update:dark="(d) => (app.dark = d)"
@@ -288,8 +291,13 @@ function edit() {
             @animationend="slideIn = ''"
           >
             <SheetMusic v-if="showSheet && pdfFiles.length" :files="pdfFiles" :url-for="fileUrl" />
-            <div v-else class="sheet-scroll">
-              <SongSheet :song="preview.song" :target-key="preview.key" :mode="app.view" />
+            <div v-else class="sheet-scroll" :class="{ 'fit-layout': app.layout === 'fit' }">
+              <SongSheet
+                :song="preview.song"
+                :target-key="preview.key"
+                :mode="app.view"
+                :fit="app.layout === 'fit'"
+              />
             </div>
           </div>
         </div>
@@ -396,6 +404,15 @@ function edit() {
   padding: 16px 24px;
 }
 
+/* Fit layout: the song is sized to this box, so it never scrolls, and the margins stay small. */
+.sheet-scroll.fit-layout {
+  overflow: hidden;
+}
+
+.sheet-scroll .song-sheet.fit {
+  padding: 8px 14px;
+}
+
 /* Full screen: the Fullscreen API, or the CSS fallback that covers the window. */
 #preview-window.is-fullscreen {
   position: fixed;
@@ -407,7 +424,7 @@ function edit() {
   position: static;
 }
 
-#preview-window.is-fullscreen .song-sheet {
+#preview-window.is-fullscreen .song-sheet:not(.fit) {
   font-size: 1.2em;
   padding: 12px 24px;
 }
