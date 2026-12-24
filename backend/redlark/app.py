@@ -54,6 +54,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404)
         candidate = (static / path).resolve()
         if path and candidate.is_file() and static.resolve() in candidate.parents:
+            if path == "sw.js":
+                # The installed app's service worker: always check for a newer one.
+                return FileResponse(candidate, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+            if path.endswith(".webmanifest"):
+                return FileResponse(candidate, media_type="application/manifest+json")
             return FileResponse(candidate)
         if index.exists():
             return FileResponse(index, headers={"Cache-Control": "no-cache"})

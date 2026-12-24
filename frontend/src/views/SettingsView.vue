@@ -6,6 +6,7 @@ import { desktop } from '../lib/desktop'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
+
 const settings = ref<LocalSettings | null>(null)
 
 // New local library form
@@ -175,6 +176,11 @@ async function openWebsite() {
         </div>
       </div>
       <div class="row"><button class="btn" @click="savePrefs">Save</button></div>
+
+      <p v-if="!app.isLocal" class="muted">
+        Libraries, what this device keeps for use offline, and which library opens first are on the
+        <RouterLink to="/libraries">Libraries</RouterLink> page.
+      </p>
 
       <template v-if="app.isLocal && settings">
         <h3>Libraries on this computer</h3>

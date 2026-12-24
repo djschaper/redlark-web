@@ -5,7 +5,8 @@ import type { AppInfo, LibraryInfo, SongListMode, SongSummary, Theme, ViewMode }
 
 const LS_THEME = 'redlark.theme'
 const LS_VIEW = 'redlark.view'
-const LS_LIB = 'redlark.library'
+const LS_LIB = 'redlark.library' // the library last open
+const LS_DEFAULT_LIB = 'redlark.defaultLibrary' // the library to open first, chosen on the Libraries page
 const LS_SONG_LIST = 'redlark.songList'
 
 function lsGet(key: string): string | null {
@@ -38,6 +39,7 @@ export const useAppStore = defineStore('app', () => {
   const info = ref<AppInfo | null>(null)
   const libraries = ref<LibraryInfo[]>([])
   const libraryId = ref<string>('')
+  const defaultLibraryId = ref<string>(lsGet(LS_DEFAULT_LIB) || '')
   const songs = ref<SongSummary[]>([])
   const songsLoading = ref(false)
   // Theme: 'system' (the default) follows the device; 'light' or 'dark' overrides it.
@@ -63,6 +65,7 @@ export const useAppStore = defineStore('app', () => {
   const needsLogin = computed(() => info.value?.mode === 'server' && !info.value.user)
 
   watch(theme, (v) => lsSet(LS_THEME, v))
+  watch(defaultLibraryId, (v) => lsSet(LS_DEFAULT_LIB, v))
   watch(view, (v) => lsSet(LS_VIEW, v))
   watch(songListMode, (v) => lsSet(LS_SONG_LIST, v))
   watch(libraryId, (v) => {
@@ -102,7 +105,7 @@ export const useAppStore = defineStore('app', () => {
       }
       throw e
     }
-    const preferred = [libraryId.value, info.value?.active_library, lsGet(LS_LIB)]
+    const preferred = [libraryId.value, defaultLibraryId.value, info.value?.active_library, lsGet(LS_LIB)]
     const pick = preferred.find((id) => id && libraries.value.some((l) => l.id === id))
     libraryId.value = pick || libraries.value[0]?.id || ''
     await loadSongs()
@@ -139,7 +142,7 @@ export const useAppStore = defineStore('app', () => {
   })
 
   return {
-    info, libraries, libraryId, songs, songsLoading, theme, dark, view, songListMode, songSearch, toast,
+    info, libraries, libraryId, defaultLibraryId, songs, songsLoading, theme, dark, view, songListMode, songSearch, toast,
     isLocal, user, library, canEdit, needsLogin,
     load, loadLibraries, loadSongs, logout, notify, fail,
   }
