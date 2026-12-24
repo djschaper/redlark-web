@@ -85,6 +85,15 @@ body {
 .standalone.dark {
   --sheet-bg: #1f1f1f;
   --sheet-fg: #efefef;
+  /* Song toolbar colours (see SongToolbar.vue) */
+  --surface: #161d26;
+  --bg: #0e131a;
+  --border: #29323f;
+  --text: #e7ecf3;
+  --text-2: #a3aebc;
+  --hover-bg: rgba(160, 175, 195, 0.14);
+  --accent-soft: #16354d;
+  --accent-text: #8fd0f5;
 }
 .standalone:not(.print) .song-wrapper {
   margin-bottom: 24px;

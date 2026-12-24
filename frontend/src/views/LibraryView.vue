@@ -164,6 +164,7 @@ async function exportSelected(all: boolean) {
     <div class="panel">
       <h2>
         {{ app.library?.name || 'Library' }}
+        <span class="spacer"></span>
         <button v-if="!app.isLocal" class="btn secondary" @click="newOnlineLibrary"><Icon name="plus" /> New library</button>
       </h2>
 
@@ -234,7 +235,7 @@ async function exportSelected(all: boolean) {
         </div>
       </template>
 
-      <h3 style="margin-top: 24px">Export</h3>
+      <h3>Export</h3>
       <div class="row">
         <select v-model="exportFormat" class="text-input">
           <option value="opensong">OpenSong</option>
@@ -271,11 +272,6 @@ async function exportSelected(all: boolean) {
 </template>
 
 <style>
-.form-page h3 {
-  color: var(--heading);
-  margin: 16px 0 8px;
-}
-
 .import-preview {
   margin-top: 12px;
 }
@@ -283,11 +279,26 @@ async function exportSelected(all: boolean) {
 .export-list {
   max-height: 320px;
   min-height: 120px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px;
 }
 
 .export-list li {
-  padding: 3px 4px;
-  color: var(--item-text);
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--text);
+}
+
+.export-list li:hover {
+  background: var(--row-hover);
+}
+
+.export-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
 }
 
 label.btn {

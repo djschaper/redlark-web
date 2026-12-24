@@ -1,44 +1,107 @@
-/* Ported from v1 src/styles/main.css + home.css. Dark mode is the `.dark` class on #app-root. */
+/* Redlark design tokens and shared controls. Dark mode is the `.dark` class on <html> and #app-root,
+   set from the theme setting (System follows the device, see stores/app.ts). */
 
 :root {
-  --menu-bg: #1d2838;
-  --accent: #2589bd;
-  --accent-dark: #175a7c;
-  --accent-light: #2aa2e0;
-  --hover: #6dccff;
-  --content-bg: #adc698;
-  --panel-bg: #ffffff;
-  --heading: #333333;
-  --text: #222222;
-  --muted: #a9a9a9;
-  --item-bg: #fffff7;
-  --item-border: #e8e8da;
-  --item-text: #222;
-  --list-shadow: inset 0 0 15px rgba(0, 0, 0, 0.08);
-  --dark-button: #1d2838;
-  --dark-button-disabled: grey;
-  --input-bg: white;
-  --sheet-bg: white;
-  --sheet-fg: black;
-  --key: #2589bd;
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --surface-2: #f7f9fb;
+  --border: #e1e6ed;
+  --border-strong: #cdd5df;
+  --hover-bg: rgba(120, 135, 155, 0.14);
+  --row-hover: rgba(31, 120, 168, 0.07);
+
+  /* Text */
+  --text: #17202b;
+  --text-2: #5c6777;
+  --text-3: #8a94a3; /* icons and decoration only: too light for small text */
+
+  /* Accent (Redlark blue) */
+  --accent: #1f78a8;
+  --accent-hover: #186590;
+  --on-accent: #ffffff;
+  --accent-soft: #e5f1f9;
+  --accent-text: #155d84;
+  --focus-ring: rgba(31, 120, 168, 0.28);
+
+  /* Header and bottom tab bar */
+  --header-bg: #1d2838;
+  --header-text: #ffffff;
+  --header-muted: #b4c0cf;
+
+  /* Status */
+  --danger: #b73e12;
+  --danger-hover: #9a330e;
+  --danger-text: #a8370f;
+  --warn-text: #9a4d00;
+  --warn-soft: #fdf0e1;
+
+  /* Song sheet (screen only; print and PDF are always black on white) */
+  --sheet-bg: #ffffff;
+  --sheet-fg: #000000;
+
+  /* Shape */
+  --radius: 8px;
+  --radius-lg: 12px;
+  --control-h: 36px;
+  --shadow-pop: 0 8px 24px rgba(23, 32, 43, 0.16);
+  --font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  /* Older names, still used by some components */
+  --menu-bg: var(--header-bg);
+  --accent-dark: var(--accent-hover);
+  --accent-light: var(--accent);
+  --content-bg: var(--bg);
+  --panel-bg: var(--surface);
+  --heading: var(--text);
+  --muted: var(--text-2);
+  --item-bg: var(--surface);
+  --item-border: var(--border);
+  --item-text: var(--text);
+  --hover: var(--row-hover);
+  --input-bg: var(--surface);
+  --dark-button: var(--text-2);
+  --dark-button-disabled: var(--text-3);
+  --key: var(--accent-text);
 }
 
 .dark {
-  --content-bg: black;
-  --panel-bg: #222222;
-  --heading: #dddddd;
-  --text: #dddddd;
-  --item-bg: #333333;
-  --item-border: #111111;
-  --item-text: #cccccc;
-  --hover: #2a769e;
-  --list-shadow: inset 0 0 15px rgba(0, 0, 0, 0.9);
-  --dark-button: #aaaaaa;
-  --dark-button-disabled: #555555;
-  --input-bg: #585858;
+  color-scheme: dark;
+
+  --bg: #0e131a;
+  --surface: #161d26;
+  --surface-2: #1b2330;
+  --border: #29323f;
+  --border-strong: #3a4554;
+  --hover-bg: rgba(160, 175, 195, 0.14);
+  --row-hover: rgba(74, 174, 230, 0.1);
+
+  --text: #e7ecf3;
+  --text-2: #a3aebc;
+  --text-3: #6c7889;
+
+  --accent: #4aaee6;
+  --accent-hover: #6cc0ee;
+  --on-accent: #08131c;
+  --accent-soft: #16354d;
+  --accent-text: #8fd0f5;
+  --focus-ring: rgba(74, 174, 230, 0.35);
+
+  --header-bg: #0a0e14;
+  --header-muted: #9aa7b8;
+
+  --danger: #e0693d;
+  --danger-hover: #ea825b;
+  --danger-text: #f08d66;
+  --warn-text: #f3b26b;
+  --warn-soft: #3a2814;
+
   --sheet-bg: #1f1f1f;
   --sheet-fg: #efefef;
-  --key: #48a7d8;
+
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
 html,
@@ -50,9 +113,12 @@ body,
 }
 
 body {
-  font-family: 'Trebuchet MS', Helvetica, sans-serif;
-  background: var(--menu-bg);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.4;
+  background: var(--bg);
   color: var(--text);
+  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -61,6 +127,12 @@ select,
 button,
 textarea {
   font-family: inherit;
+  font-size: inherit;
+}
+
+input[type='radio'],
+input[type='checkbox'] {
+  accent-color: var(--accent);
 }
 
 a {
@@ -73,8 +145,8 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-light);
-  outline-offset: 1px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 #app-root {
@@ -87,73 +159,107 @@ a {
   flex: 1;
   min-height: 0;
   display: flex;
-  background-color: var(--content-bg);
+  background-color: var(--bg);
   overflow: auto;
+  padding: 6px;
 }
 
-/* Panels ("sections" in v1) */
+/* Panels */
 .panel {
-  padding: 10px;
-  margin: 5px;
+  padding: 14px 12px 12px;
+  margin: 6px;
   display: flex;
   flex-direction: column;
-  background-color: var(--panel-bg);
-  border-radius: 5px;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   overflow: hidden;
   min-height: 0;
   box-sizing: border-box;
 }
 
 .panel h2 {
-  padding-bottom: 10px;
+  padding: 0 0 10px 4px;
   margin: 0;
-  color: var(--heading);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  box-sizing: border-box;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.count {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.chip {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.chip.warn {
+  background: var(--warn-soft);
+  color: var(--warn-text);
 }
 
 .object-list {
   list-style-type: none;
   margin: 0;
-  padding: 5px;
-  border-radius: 5px;
+  padding: 0;
   display: flex;
   flex-direction: column;
+  gap: 2px;
   min-height: 100px;
   flex: 1;
   overflow: auto;
-  box-shadow: var(--list-shadow);
-  scrollbar-width: none;
+  scrollbar-width: thin;
 }
 
-.object-list::-webkit-scrollbar {
-  display: none;
-}
-
+/* Icon buttons (the name is from v1). */
 .dark-button {
   background-color: transparent;
   border: none;
-  color: var(--dark-button);
-  transition-duration: 0.2s;
-  padding: 5px 8px;
-  font-size: 20px;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  width: var(--control-h);
+  height: var(--control-h);
+  padding: 0;
+  font-size: 17px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background-color 0.12s, color 0.12s;
 }
 
 .dark-button:hover {
-  color: var(--accent);
+  background-color: var(--hover-bg);
+  color: var(--text);
 }
 
 .dark-button:active {
-  color: var(--accent-light);
+  color: var(--accent);
 }
 
 .dark-button:disabled {
-  color: var(--dark-button-disabled);
+  color: var(--text-3);
+  background: transparent;
   cursor: default;
+  opacity: 0.6;
 }
 
 .toolbar {
@@ -161,63 +267,197 @@ a {
   flex-direction: row;
   width: 100%;
   align-items: center;
-  margin-bottom: 3px;
-  gap: 2px;
+  margin-bottom: 8px;
+  gap: 6px;
 }
 
 .text-input {
-  border: 1px solid var(--muted);
-  border-radius: 5px;
-  background: var(--input-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
   color: var(--text);
-  font-size: medium;
-  padding: 7px 10px;
+  font-size: 14px;
+  min-height: var(--control-h);
+  padding: 6px 10px;
   box-sizing: border-box;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.text-input:focus,
+.text-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+textarea.text-input {
+  padding: 8px 10px;
 }
 
 .btn {
   background: var(--accent);
-  border: 1px solid var(--accent-dark);
-  color: white;
-  border-radius: 4px;
-  padding: 7px 14px;
-  font-size: medium;
-  font-weight: bold;
+  border: 1px solid transparent;
+  color: var(--on-accent);
+  border-radius: var(--radius);
+  min-height: var(--control-h);
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  transition: background-color 0.12s, border-color 0.12s;
 }
 
 .btn:hover {
-  background: var(--accent-light);
+  background: var(--accent-hover);
 }
 
 .btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 
+.btn:disabled:hover {
+  background: var(--accent);
+}
+
 .btn.secondary {
-  background: transparent;
+  background: var(--surface);
   color: var(--text);
-  border-color: var(--muted);
+  border-color: var(--border-strong);
+  font-weight: 500;
+}
+
+.btn.secondary:hover {
+  background: var(--surface-2);
+  border-color: var(--text-3);
+}
+
+.btn.secondary:disabled:hover {
+  background: var(--surface);
+  border-color: var(--border-strong);
 }
 
 .btn.danger {
-  background: #dc7700;
-  border-color: #cc6e00;
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.btn.danger:hover {
+  background: var(--danger-hover);
+}
+
+.btn.small {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* Two or three choices side by side (Chords / Lyrics, System / Light / Dark). */
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--bg);
+}
+
+.segmented button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.segmented button:hover {
+  color: var(--text);
+}
+
+.segmented button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+/* Drop-down menus */
+.export-menu {
+  position: relative;
+}
+
+.menu-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  min-width: 210px;
+  box-shadow: var(--shadow-pop);
+}
+
+.menu-popover button {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  text-align: left;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.menu-popover button .icon {
+  color: var(--text-2);
+}
+
+.menu-popover button:hover {
+  background-color: var(--hover-bg);
+}
+
+.menu-popover.up {
+  top: auto;
+  bottom: calc(100% + 4px);
 }
 
 .loader {
-  border: 5px solid transparent;
+  border: 4px solid var(--border);
   border-radius: 50%;
-  border-top: 5px solid #3498db;
-  width: 30px;
-  height: 30px;
-  animation: spin 2s linear infinite;
+  border-top-color: var(--accent);
+  width: 28px;
+  height: 28px;
+  animation: spin 1s linear infinite;
   align-self: center;
   margin: 50px;
+}
+
+.mini-loader {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
 }
 
 @keyframes spin {
@@ -226,37 +466,67 @@ a {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .loader,
+  .mini-loader {
+    animation-duration: 2.5s;
+  }
+}
+
 .error-text {
-  color: #d9534f;
+  color: var(--danger-text);
 }
 
 .muted {
-  color: var(--muted);
+  color: var(--text-2);
 }
 
-/* Simple form pages (settings, library, login) */
+/* Simple form pages (settings, library, song editor) */
 .form-page {
   flex: 1;
-  max-width: 900px;
-  margin: 5px auto;
+  max-width: 920px;
+  margin: 0 auto;
   width: 100%;
 }
 
 .form-page .panel {
   overflow: auto;
+  padding: 24px 28px;
+}
+
+.form-page .panel > h2 {
+  font-size: 22px;
+  font-weight: 700;
+  padding: 0 0 16px;
+}
+
+.form-page h3 {
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  margin: 28px 0 10px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.form-page .panel > h2 + h3 {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 14px;
+  gap: 6px;
+  margin-bottom: 16px;
 }
 
 .field label,
 .field .label {
-  font-weight: bold;
-  color: var(--heading);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
 }
 
 .row {
@@ -264,6 +534,20 @@ a {
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
+}
+
+.row > label:not(.btn) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+code {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 0.92em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--bg);
 }
 
 table.data {
@@ -274,8 +558,15 @@ table.data {
 table.data th,
 table.data td {
   text-align: left;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--item-border);
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+table.data th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
 }
 
 .toast {
@@ -283,17 +574,31 @@ table.data td {
   bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
-  background: var(--menu-bg);
-  color: white;
-  padding: 10px 18px;
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  background: #1d2838;
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: 10px;
+  box-shadow: var(--shadow-pop);
   z-index: 100;
   max-width: calc(100vw - 32px);
+  cursor: default;
+}
+
+.dark .toast {
+  background: #2b3646;
 }
 
 .toast.error {
-  background: #a63c1a;
+  background: #9a2f0c;
+}
+
+kbd {
+  font-family: inherit;
+  font-size: 11px;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  color: var(--text-2);
 }
 
 @media (max-width: 900px) {
@@ -301,19 +606,26 @@ table.data td {
     /* Bottom tab bar (HomeView). Android Chrome reports its whole system nav bar as the inset, so
        only a little of it is used: enough for the iOS home indicator. */
     --tab-bar-inset: min(env(safe-area-inset-bottom, 0px), 10px);
-    --tab-bar-height: calc(46px + var(--tab-bar-inset));
+    --tab-bar-height: calc(56px + var(--tab-bar-inset));
+    --control-h: 44px;
   }
   .page-content {
-    padding-bottom: var(--tab-bar-height); /* room for the bottom tab bar */
+    padding: 4px;
+    padding-bottom: calc(var(--tab-bar-height) + 4px); /* room for the bottom tab bar */
   }
   .panel {
     margin: 4px;
   }
   .dark-button {
-    font-size: 22px;
-    padding: 8px 10px;
+    font-size: 19px;
+  }
+  .form-page .panel {
+    padding: 18px 16px;
   }
   .toast {
-    bottom: 72px;
+    bottom: calc(var(--tab-bar-height, 0px) + 16px);
+  }
+  .btn.small {
+    min-height: 40px;
   }
 }

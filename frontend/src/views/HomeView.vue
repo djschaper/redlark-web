@@ -56,11 +56,15 @@ const count = computed(() => set.entries.length)
     <PreviewPanel class="tab-preview-panel" />
 
     <nav class="tab-bar">
-      <button :class="{ active: tab === 'songs' }" @click="tab = 'songs'"><Icon name="music" /><span>Songs</span></button>
-      <button :class="{ active: tab === 'set' }" @click="tab = 'set'">
-        <Icon name="list" /><span>Set</span><b v-if="count" class="badge">{{ count }}</b>
+      <button :class="{ active: tab === 'songs' }" :aria-current="tab === 'songs' ? 'page' : undefined" @click="tab = 'songs'">
+        <i class="tab-icon"><Icon name="music" /></i><span>Songs</span>
       </button>
-      <button :class="{ active: tab === 'preview' }" @click="tab = 'preview'"><Icon name="fileCode" /><span>Preview</span></button>
+      <button :class="{ active: tab === 'set' }" :aria-current="tab === 'set' ? 'page' : undefined" @click="tab = 'set'">
+        <i class="tab-icon"><Icon name="list" /></i><span>Set</span><b v-if="count" class="badge">{{ count }}</b>
+      </button>
+      <button :class="{ active: tab === 'preview' }" :aria-current="tab === 'preview' ? 'page' : undefined" @click="tab = 'preview'">
+        <i class="tab-icon"><Icon name="fileLines" /></i><span>Song</span>
+      </button>
     </nav>
   </div>
 </template>
@@ -75,15 +79,10 @@ const count = computed(() => set.entries.length)
 }
 
 #set-team {
-  width: 300px;
-  min-width: 300px;
+  width: 320px;
+  min-width: 320px;
   display: flex;
   flex-direction: column;
-  margin-top: 5px;
-}
-
-#set-team #set {
-  margin-top: 0;
 }
 
 .tab-bar {
@@ -105,9 +104,6 @@ const count = computed(() => set.entries.length)
     width: auto;
     min-width: 0;
   }
-  .home.tab-set #set-team {
-    margin: 4px;
-  }
   .home.tab-set #team {
     display: none;
   }
@@ -120,7 +116,7 @@ const count = computed(() => set.entries.length)
     bottom: 0;
     height: var(--tab-bar-height);
     box-sizing: border-box;
-    background: var(--menu-bg);
+    background: var(--header-bg);
     z-index: 40;
     padding-bottom: var(--tab-bar-inset);
   }
@@ -128,33 +124,47 @@ const count = computed(() => set.entries.length)
     flex: 1;
     background: none;
     border: none;
-    color: #9fb0c4;
-    font-size: 17px;
+    color: var(--header-muted);
+    font-size: 19px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
+    gap: 3px;
     position: relative;
     cursor: pointer;
   }
   .tab-bar button span {
     font-size: 11px;
-    font-weight: bold;
+    font-weight: 600;
+  }
+  .tab-icon {
+    display: inline-flex;
+    padding: 3px 16px;
+    border-radius: 999px;
+    font-style: normal;
   }
   .tab-bar button.active {
-    color: white;
-    box-shadow: inset 0 3px 0 var(--accent);
+    color: var(--header-text);
+  }
+  .tab-bar button.active .tab-icon {
+    background: rgba(255, 255, 255, 0.16);
   }
   .badge {
     position: absolute;
-    top: 3px;
-    left: calc(50% + 8px);
-    background: var(--accent);
-    color: white;
+    top: 5px;
+    left: calc(50% + 10px);
+    min-width: 18px;
+    height: 18px;
+    box-sizing: border-box;
+    background: #2a95cf;
+    color: #ffffff;
     font-size: 11px;
     border-radius: 9px;
-    padding: 1px 6px;
+    padding: 0 5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
   }
 }
 </style>

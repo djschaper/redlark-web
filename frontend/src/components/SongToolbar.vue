@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Blue control bar above a song (v1 opensong.html #header): key, info, and action buttons.
+// Control bar above a song: view, key, and action buttons. Also used in exported HTML (no main.css there).
 import { computed, ref } from 'vue'
 import { keyOptions } from '../lib/chords'
 import type { ExportFormat, ViewMode } from '../lib/types'
@@ -42,46 +42,13 @@ function choose(format: ExportFormat) {
 
 <template>
   <div class="song-toolbar">
-    <div class="toolbar-buttons">
-      <button
-        class="control-btn"
-        :title="mode === 'chords' ? 'Show lyrics only' : 'Show chords'"
-        @click="emit('update:mode', mode === 'chords' ? 'lyrics' : 'chords')"
-      >
-        <Icon :name="mode === 'chords' ? 'alignLeft' : 'music'" />
-      </button>
-      <button class="control-btn" :title="dark ? 'Light mode' : 'Dark mode'" @click="emit('update:dark', !dark)">
-        <Icon :name="dark ? 'moonSolid' : 'moonRegular'" />
-      </button>
-      <a v-if="youtubeUrl" class="control-btn" :href="youtubeUrl" target="_blank" rel="noopener" title="YouTube">
-        <Icon name="youtube" />
-      </a>
-      <button class="control-btn" title="Print" @click="emit('print')"><Icon name="print" /></button>
-      <template v-if="canExport">
-        <button class="control-btn" title="Save PDF" @click="choose('pdf')"><Icon name="filePdf" /></button>
-        <span class="export-menu">
-          <button class="control-btn" title="Export…" @click="menuOpen = !menuOpen"><Icon name="fileExport" /></button>
-          <div v-if="menuOpen" class="menu-popover" @mouseleave="menuOpen = false">
-            <button @click="choose('pdf')"><Icon name="filePdf" /> PDF ({{ mode }})</button>
-            <button @click="choose('html')"><Icon name="fileCode" /> Web page (HTML)</button>
-            <button @click="choose('text')"><Icon name="fileLines" /> Lyrics text file</button>
-            <button @click="choose('chordpro')"><Icon name="download" /> ChordPro</button>
-            <button @click="choose('opensong')"><Icon name="download" /> OpenSong</button>
-          </div>
-        </span>
-      </template>
-      <button v-if="canEdit && !fullscreen" class="control-btn" title="Edit song" @click="emit('edit')"><Icon name="pen" /></button>
-      <button
-        class="control-btn"
-        :title="fullscreen ? 'Exit full screen (Esc or Ctrl+F)' : 'Full screen (Ctrl+F)'"
-        @click="emit('fullscreen')"
-      >
-        <Icon :name="fullscreen ? 'compress' : 'expand'" />
-      </button>
-    </div>
-    <div v-if="showKey || info" class="toolbar-meta">
-      <div class="key-control" v-if="showKey">
-        <label for="key-select">Key</label>
+    <div class="toolbar-row">
+      <div class="tb-seg" role="group" aria-label="View">
+        <button type="button" :aria-pressed="mode === 'chords'" @click="emit('update:mode', 'chords')">Chords</button>
+        <button type="button" :aria-pressed="mode === 'lyrics'" @click="emit('update:mode', 'lyrics')">Lyrics</button>
+      </div>
+      <label v-if="showKey" class="key-control" for="key-select">
+        Key
         <select
           id="key-select"
           :value="songKey"
@@ -89,138 +56,198 @@ function choose(format: ExportFormat) {
         >
           <option v-for="k in options" :key="k" :value="k">{{ k }}</option>
         </select>
+      </label>
+      <span class="toolbar-spacer"></span>
+      <div class="toolbar-buttons">
+        <a v-if="youtubeUrl" class="control-btn" :href="youtubeUrl" target="_blank" rel="noopener" title="YouTube" aria-label="YouTube">
+          <Icon name="youtube" />
+        </a>
+        <button class="control-btn" title="Print" aria-label="Print" @click="emit('print')"><Icon name="print" /></button>
+        <template v-if="canExport">
+          <button class="control-btn" title="Save PDF" aria-label="Save PDF" @click="choose('pdf')"><Icon name="filePdf" /></button>
+          <span class="export-menu">
+            <button class="control-btn" title="Export…" aria-label="Export" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">
+              <Icon name="fileExport" />
+            </button>
+            <div v-if="menuOpen" class="menu-popover" @mouseleave="menuOpen = false">
+              <button @click="choose('pdf')"><Icon name="filePdf" /> PDF ({{ mode }})</button>
+              <button @click="choose('html')"><Icon name="fileCode" /> Web page (HTML)</button>
+              <button @click="choose('text')"><Icon name="fileLines" /> Lyrics text file</button>
+              <button @click="choose('chordpro')"><Icon name="download" /> ChordPro</button>
+              <button @click="choose('opensong')"><Icon name="download" /> OpenSong</button>
+            </div>
+          </span>
+        </template>
+        <button v-if="canEdit && !fullscreen" class="control-btn" title="Edit song" aria-label="Edit song" @click="emit('edit')">
+          <Icon name="pen" />
+        </button>
+        <button
+          class="control-btn"
+          :title="dark ? 'Light mode' : 'Dark mode'"
+          :aria-label="dark ? 'Light mode' : 'Dark mode'"
+          @click="emit('update:dark', !dark)"
+        >
+          <Icon :name="dark ? 'moonSolid' : 'moonRegular'" />
+        </button>
+        <button
+          class="control-btn"
+          :title="fullscreen ? 'Exit full screen (Esc or Ctrl+F)' : 'Full screen (Ctrl+F)'"
+          :aria-label="fullscreen ? 'Exit full screen' : 'Full screen'"
+          @click="emit('fullscreen')"
+        >
+          <Icon :name="fullscreen ? 'compress' : 'expand'" />
+        </button>
       </div>
-      <div class="info-text">{{ info }}</div>
     </div>
+    <div v-if="info" class="info-text">{{ info }}</div>
   </div>
 </template>
 
 <style>
+/* Colours fall back to the light theme where main.css isn't loaded (exported HTML). */
 .song-toolbar {
-  color: white;
-  background-color: #2589bd;
-  padding: 5px 10px;
+  --tb-surface: var(--surface, #ffffff);
+  --tb-bg: var(--bg, #f3f5f8);
+  --tb-border: var(--border, #e1e6ed);
+  --tb-text: var(--text, #17202b);
+  --tb-text-2: var(--text-2, #5c6777);
+  --tb-hover: var(--hover-bg, rgba(120, 135, 155, 0.14));
+  --tb-accent-soft: var(--accent-soft, #e5f1f9);
+  --tb-accent-text: var(--accent-text, #155d84);
+
+  color: var(--tb-text);
+  background-color: var(--tb-surface);
+  border-bottom: 1px solid var(--tb-border);
+  padding: 8px 10px 8px 12px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  box-shadow: -5px 0 10px 10px rgba(0, 0, 0, 0.05);
-  font-family: 'Trebuchet MS', Helvetica, sans-serif;
+  font-family: var(--font, 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif);
+  font-size: 14px;
 }
 
-/* Row 2: key on the left, last-set info on the right. */
-.toolbar-meta {
+.toolbar-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
-  min-height: 28px;
+}
+
+.toolbar-spacer {
+  flex: 1;
+}
+
+.tb-seg {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--tb-bg);
+}
+
+.tb-seg button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--tb-text-2);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tb-seg button:hover {
+  color: var(--tb-text);
+}
+
+.tb-seg button[aria-pressed='true'] {
+  background: var(--tb-surface);
+  color: var(--tb-text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
 .key-control {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  font-size: medium;
+  gap: 4px;
+  height: 36px;
+  padding: 0 4px 0 12px;
+  border-radius: 8px;
+  background: var(--tb-accent-soft);
+  color: var(--tb-accent-text);
+  font-weight: 600;
+  cursor: pointer;
 }
 
 #key-select {
-  margin-left: 7px;
   border: none;
-  border-radius: 2px;
-  color: white;
-  font-size: medium;
-  background-color: #33a6e4;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  background-color: transparent;
   outline: none;
   cursor: pointer;
-  padding: 1px 2px;
+  padding: 2px 4px;
+  border-radius: 4px;
 }
 
-#key-select:hover {
-  box-shadow: 0 0 3px 4px rgba(0, 0, 0, 0.2);
+#key-select:focus-visible {
+  outline: 2px solid currentColor;
+}
+
+#key-select option {
+  color: #17202b;
+  background: #ffffff;
 }
 
 .info-text {
-  font-style: italic;
-  font-size: small;
-  flex: 1;
+  font-size: 12px;
+  color: var(--tb-text-2);
   min-width: 0;
-  text-align: right;
 }
 
 .toolbar-buttons {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  column-gap: 16px;
+  gap: 2px;
 }
 
 .control-btn {
   background: none;
   border: none;
-  color: white;
-  font-size: 18px;
-  /* No side padding: the icon's edges are the button's edges, so the row lines up with the key
-     control below. Spacing comes from the row's gap. */
-  padding: 4px 0;
+  border-radius: 8px;
+  color: var(--tb-text-2);
+  font-size: 17px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   cursor: pointer;
-  transition-duration: 0.2s;
+  transition: background-color 0.12s, color 0.12s;
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   text-decoration: none;
 }
 
-.control-btn .icon,
-.control-btn .icon svg {
-  width: auto; /* the glyph's own width, not a padded 1em square */
-}
-
 .control-btn:hover {
-  color: rgba(0, 0, 0, 0.5);
-}
-
-.export-menu {
-  position: relative;
-}
-
-.menu-popover {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  z-index: 20;
-  background: #1d2838;
-  border-radius: 5px 0 5px 5px;
-  padding: 5px;
-  display: flex;
-  flex-direction: column;
-  min-width: 190px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-.menu-popover button {
-  background: transparent;
-  border: 1px solid transparent;
-  color: white;
-  text-align: left;
-  padding: 8px 12px;
-  border-radius: 4px;
-  font-size: medium;
-  font-weight: bold;
-  cursor: pointer;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-family: inherit;
-}
-
-.menu-popover button:hover {
-  background-color: #2589bd;
-  border-color: #175a7c;
+  background: var(--tb-hover);
+  color: var(--tb-text);
 }
 
 @media (max-width: 600px) {
-  .toolbar-buttons {
-    column-gap: 18px;
-  }
   .control-btn {
-    font-size: 20px;
-    padding: 6px 0;
+    width: 42px;
+    height: 42px;
+    font-size: 19px;
+  }
+  .tb-seg button {
+    min-height: 36px;
+  }
+  .key-control {
+    height: 42px;
   }
 }
 

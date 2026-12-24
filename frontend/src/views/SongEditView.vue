@@ -162,6 +162,8 @@ async function remove() {
 <style>
 .edit-head h2 {
   padding-bottom: 0;
+  font-size: 22px;
+  font-weight: 700;
 }
 
 .edit-head {
@@ -184,7 +186,7 @@ async function remove() {
 }
 
 .lyrics-editor {
-  font-family: Consolas, 'Courier New', monospace;
+  font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace;
   min-height: 420px;
   white-space: pre;
   overflow: auto;

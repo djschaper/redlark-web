@@ -36,14 +36,15 @@ async function submit() {
 
 <template>
   <div class="login-page">
-    <form class="login-card menu" @submit.prevent="submit">
-      <h1>Redlark</h1>
-      <input v-model="email" class="text-input" type="email" placeholder="Email" autocomplete="username" required />
+    <form class="login-card" @submit.prevent="submit">
+      <h1><span class="brand-dot" aria-hidden="true"></span>Redlark</h1>
+      <input v-model="email" class="text-input" type="email" placeholder="Email" aria-label="Email" autocomplete="username" required />
       <input
         v-model="password"
         class="text-input"
         type="password"
         placeholder="Password"
+        aria-label="Password"
         :autocomplete="signingUp ? 'new-password' : 'current-password'"
         required
       />
@@ -71,33 +72,50 @@ async function submit() {
 
 .login-card {
   width: 100%;
-  max-width: 340px;
+  max-width: 360px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 24px;
-  border-radius: 8px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+  padding: 28px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+  box-sizing: border-box;
 }
 
 .login-card h1 {
-  color: white;
-  margin: 0 0 10px;
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 700;
+  margin: 0 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
-.login-card .text-input {
-  background: white;
-  color: #222;
+.login-card .brand-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #e0523f;
 }
 
 .login-card .btn {
   justify-content: center;
+  margin-top: 4px;
 }
 
 .login-card .link {
   background: none;
   border: none;
-  color: #9fc9e6;
+  color: var(--accent-text);
+  font-weight: 500;
+  padding: 6px;
   cursor: pointer;
+}
+
+.login-card .link:hover {
+  text-decoration: underline;
 }
 </style>
