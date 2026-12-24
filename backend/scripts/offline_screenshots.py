@@ -169,6 +169,14 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
         page.screenshot(path=str(out / name), full_page=full)
         shots.append((name, caption))
 
+    def wait_until(page, check: str, what: str, seconds: float = 60) -> None:
+        # page.evaluate awaits an async check (wait_for_function would take its promise as true).
+        deadline = time.monotonic() + seconds
+        while not page.evaluate(check):
+            if time.monotonic() > deadline:
+                raise SystemExit(f"Timed out waiting for {what}")
+            page.wait_for_timeout(250)
+
     def sign_in_and_save(page) -> None:
         page.goto(f"{base}/login")
         page.get_by_label("Email").fill(EMAIL)
@@ -176,17 +184,18 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
         page.keyboard.press("Enter")
         page.wait_for_url(lambda u: "/login" not in u)
         # The service worker is installed and in charge of the page, and the upcoming sets are saved.
-        page.wait_for_function(
+        wait_until(
+            page,
             """async () => {
                 const reg = await navigator.serviceWorker.getRegistration()
                 const keys = await caches.keys()
                 return !!reg?.active && keys.some((k) => k.startsWith('redlark-shell-'))
                     && !!localStorage.getItem('redlark.offline.saved')
             }""",
-            timeout=60_000,
+            "the service worker to install and the upcoming sets to be saved",
         )
         page.reload()
-        page.wait_for_function("() => !!navigator.serviceWorker.controller", timeout=30_000)
+        wait_until(page, "() => !!navigator.serviceWorker.controller", "the service worker to take over the page")
 
     def open_set_list(page) -> None:
         page.goto(f"{base}/sets")

@@ -33,10 +33,12 @@ function serviceWorker(): Plugin {
       for (const name of copied) hash.update(name).update(readFileSync(`${publicDir}/${name}`))
       const files = [...new Set(['index.html', ...built, ...copied])]
       const version = hash.digest('hex').slice(0, 12)
+      const marker = 'const BUILD = __REDLARK_BUILD__'
+      if (!template.includes(marker)) this.error(`pwa/sw.js must contain "${marker}"`)
       this.emitFile({
         type: 'asset',
         fileName: 'sw.js',
-        source: template.replace('__REDLARK_BUILD__', JSON.stringify({ version, files })),
+        source: template.replace(marker, `const BUILD = ${JSON.stringify({ version, files })}`),
       })
     },
   }

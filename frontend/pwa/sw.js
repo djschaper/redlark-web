@@ -1,7 +1,7 @@
 /* Redlark service worker: lets the installed app open with no signal.
  *
- * Built by the `redlark-service-worker` plugin in vite.config.ts, which replaces __REDLARK_BUILD__
- * with this build's version and file list, and served at /sw.js.
+ * Built by the `redlark-service-worker` plugin in vite.config.ts, which fills in BUILD below with
+ * this build's version and file list, and served at /sw.js.
  *
  * - The app itself (index.html, scripts, styles, fonts, icons) is saved when the worker installs.
  * - Song, set and library reads (GET /api/...) go to the server first and fall back to the copy
