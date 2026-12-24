@@ -7,6 +7,7 @@ import type {
   SongPayload,
   SongSetData,
   SongSummary,
+  TagCount,
   Theme,
   ViewMode,
 } from './types'
@@ -58,6 +59,7 @@ export interface SongInput {
   link_youtube: string
   notes: string
   lyrics: string
+  tags?: string[]
   chordpro?: string | null
 }
 
@@ -118,6 +120,7 @@ export const api = {
   removeMember: (id: string, userId: string) => request<void>('DELETE', `${lib(id)}/members/${enc(userId)}`),
 
   songs: (libId: string) => request<SongSummary[]>('GET', `${lib(libId)}/songs`),
+  tags: (libId: string) => request<TagCount[]>('GET', `${lib(libId)}/tags`),
   song: (libId: string, songId: string) => request<SongPayload>('GET', `${lib(libId)}/songs/${enc(songId)}`),
   createSong: (libId: string, data: SongInput) => request<SongPayload>('POST', `${lib(libId)}/songs`, data),
   updateSong: (libId: string, songId: string, data: SongInput) =>

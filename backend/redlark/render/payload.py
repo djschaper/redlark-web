@@ -54,6 +54,7 @@ def song_payload(song: Song, song_id: str = "", key: str | None = None) -> dict[
         "capo": song.capo,
         "notes": song.notes,
         "link_youtube": song.link_youtube,
+        "tags": song.tags,
         "youtube_url": youtube_url(song),
         "last_modified": song.last_modified,
         "lyrics": song.lyrics,

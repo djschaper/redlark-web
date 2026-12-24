@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
+from .tags import TAG_FIELD, format_tags, parse_tags
+
 LineKind = Literal["music", "comment"]
 
 
@@ -81,6 +83,18 @@ class Song:
 
     def meta(self) -> dict[str, str]:
         return {f: getattr(self, f) for f in self.META_FIELDS}
+
+    # Tags are stored in the OpenSong <theme> field (kept in ``extra``). A property, not a dataclass
+    # field, so ``asdict`` (used by sync) is unchanged and older desktop apps still understand songs.
+    @property
+    def tags(self) -> list[str]:
+        return parse_tags(self.extra.get(TAG_FIELD, ""))
+
+    @tags.setter
+    def tags(self, value: list[str]) -> None:
+        text = format_tags(value)
+        if text or TAG_FIELD in self.extra:
+            self.extra[TAG_FIELD] = text
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

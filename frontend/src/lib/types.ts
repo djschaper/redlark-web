@@ -44,6 +44,7 @@ export interface SongPayload {
   capo: string
   notes: string
   link_youtube: string
+  tags: string[]
   youtube_url: string
   last_modified: string
   lyrics: string
@@ -60,8 +61,15 @@ export interface SongSummary {
   author: string
   key: string
   uuid: string
+  tags: string[]
   last_set: string | null
   recency: number
+}
+
+/** A tag in use in a library and how many songs have it. */
+export interface TagCount {
+  name: string
+  count: number
 }
 
 export interface SetSummary {
@@ -111,6 +119,8 @@ export interface AppInfo {
 }
 
 export type ViewMode = 'chords' | 'lyrics'
+/** Song list rows: compact (title only) or with each song's tag chips. */
+export type SongListMode = 'compact' | 'tags'
 export type ExportFormat = 'opensong' | 'chordpro' | 'pdf' | 'html' | 'text'
 
 /** Data embedded in standalone (exported / print) documents. */

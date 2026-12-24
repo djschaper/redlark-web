@@ -1,27 +1,40 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import draggable from 'vuedraggable'
+import { songMatches } from '../lib/tags'
 import type { SongSummary } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
 import { useSetStore, type SetEntry } from '../stores/set'
 import Icon from './Icon.vue'
 import ScrollTitle from './ScrollTitle.vue'
+import TagChips from './TagChips.vue'
 
 const emit = defineEmits<{ preview: []; newSong: [] }>()
 
 const app = useAppStore()
 const set = useSetStore()
 const preview = usePreviewStore()
-const search = ref('')
-
-const filtered = computed(() => {
-  const q = search.value.trim().toLowerCase()
-  if (!q) return app.songs
-  return app.songs.filter(
-    (s) => s.title.toLowerCase().includes(q) || s.author.toLowerCase().includes(q),
-  )
+// Kept in the store so a tag clicked in the song view can fill it in.
+const search = computed({
+  get: () => app.songSearch,
+  set: (v: string) => (app.songSearch = v),
 })
+const showTags = computed(() => app.songListMode === 'tags')
+
+// Search matches title, author or tag, whether or not the tags are shown.
+const filtered = computed(() => {
+  if (!search.value.trim()) return app.songs
+  return app.songs.filter((s) => songMatches(s, search.value))
+})
+
+function toggleTags() {
+  app.songListMode = showTags.value ? 'compact' : 'tags'
+}
+
+function searchTag(tag: string) {
+  search.value = tag
+}
 
 function open(song: SongSummary) {
   preview.show(song.id)
@@ -68,6 +81,15 @@ function toEntry(song: SongSummary): SetEntry {
       Songs
       <span v-if="app.songs.length" class="count">{{ app.songs.length }}</span>
       <span class="spacer"></span>
+      <button
+        class="dark-button list-mode"
+        :title="showTags ? 'Hide tags in the song list' : 'Show tags in the song list'"
+        :aria-label="showTags ? 'Hide tags in the song list' : 'Show tags in the song list'"
+        :aria-pressed="showTags"
+        @click="toggleTags"
+      >
+        <Icon name="tags" />
+      </button>
       <button v-if="app.canEdit" class="dark-button" title="New song" aria-label="New song" @click="emit('newSong')">
         <Icon name="plus" />
       </button>
@@ -103,8 +125,15 @@ function toEntry(song: SongSummary): SetEntry {
       :delay-on-touch-only="true"
     >
       <template #item="{ element: song }">
-        <li class="song" :class="{ selected: preview.song?.id === song.id && preview.setUid === null }">
-          <ScrollTitle class="song-title-container" :text="song.title" @click="open(song)" />
+        <li
+          class="song"
+          :class="{ selected: preview.song?.id === song.id && preview.setUid === null, 'with-tags': showTags && song.tags?.length }"
+        >
+          <div v-if="showTags && song.tags?.length" class="song-main" @click="open(song)">
+            <ScrollTitle class="song-title-container" :text="song.title" />
+            <TagChips :tags="song.tags" clickable @pick="searchTag" />
+          </div>
+          <ScrollTitle v-else class="song-title-container" :text="song.title" @click="open(song)" />
           <span
             class="recent"
             v-if="song.recency > 0"
@@ -221,6 +250,30 @@ function toEntry(song: SongSummary): SetEntry {
 
 .song .song-title-container {
   cursor: pointer;
+}
+
+.song-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.song-main .tag-chips {
+  padding-left: 2px;
+}
+
+.song.selected .tag-chip {
+  background: var(--surface);
+  font-weight: 500;
+}
+
+#songs h2 .list-mode[aria-pressed='true'] {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .song .recent {

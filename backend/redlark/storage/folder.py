@@ -169,6 +169,19 @@ class FolderStore:
         out.sort(key=lambda s: s.title.lower())
         return out
 
+    def song_tags(self) -> dict[str, list[str]]:
+        if not self.songs_dir.is_dir():
+            return {}
+        out = {}
+        for e in _entries(self.songs_dir):
+            try:
+                tags = self._load_song(Path(e.path), e.stat()).tags
+            except Exception:  # unreadable file: no tags
+                continue
+            if tags:
+                out[e.name] = tags
+        return out
+
     def get_song(self, song_id: str) -> Song:
         return copy.deepcopy(self._load_song(self._song_path(song_id)))
 

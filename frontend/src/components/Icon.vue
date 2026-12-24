@@ -43,6 +43,8 @@ import bookOpen from '@fortawesome/fontawesome-free/svgs/solid/book-open.svg?raw
 import fileAudio from '@fortawesome/fontawesome-free/svgs/solid/file-audio.svg?raw'
 import arrowUp from '@fortawesome/fontawesome-free/svgs/solid/arrow-up.svg?raw'
 import arrowDown from '@fortawesome/fontawesome-free/svgs/solid/arrow-down.svg?raw'
+import tag from '@fortawesome/fontawesome-free/svgs/solid/tag.svg?raw'
+import tags from '@fortawesome/fontawesome-free/svgs/solid/tags.svg?raw'
 import { computed } from 'vue'
 
 const ICONS = {
@@ -51,6 +53,7 @@ const ICONS = {
   circle, circleMinus, circleUser, gear, logout, search, plus, pen, music, alignLeft, grip, download, upload,
   list, xmark, rotate, bars, users, trash, fileCode, fileLines, expand, compress, chevronLeft, chevronRight,
   headphones, paperclip, bookOpen, fileAudio, arrowUp, arrowDown,
+  tag, tags,
 } as const
 
 export type IconName = keyof typeof ICONS
