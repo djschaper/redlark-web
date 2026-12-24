@@ -251,7 +251,7 @@ async function openWebsite() {
           <table class="data" v-if="plan.entries.length">
             <tr><th>Item</th><th>Action</th></tr>
             <tr v-for="e in plan.entries" :key="e.key">
-              <td>{{ e.kind === 'set' ? 'Set: ' : '' }}{{ e.title }}</td>
+              <td>{{ e.kind === 'set' ? 'Set: ' : e.kind === 'attachment' ? 'File: ' : '' }}{{ e.title }}</td>
               <td>
                 <template v-if="e.action === 'conflict'">
                   <select v-model="resolutions[e.key]" class="text-input">

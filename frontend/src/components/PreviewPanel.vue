@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, printHtml, saveBlob } from '../lib/api'
 import { parseKey, transposeChord } from '../lib/chords'
 import { useFullscreen } from '../lib/fullscreen'
-import type { ExportFormat } from '../lib/types'
+import type { Attachment, ExportFormat } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
 import { useSetStore } from '../stores/set'
+import AudioBar from './AudioBar.vue'
 import Icon from './Icon.vue'
+import SheetMusic from './SheetMusic.vue'
 import SongSheet from './SongSheet.vue'
 import SongToolbar from './SongToolbar.vue'
 
@@ -23,6 +25,16 @@ const fs = useFullscreen(windowEl, {
   shortcutTarget: () =>
     preview.song && windowEl.value?.getClientRects().length ? windowEl.value : null,
 })
+
+// Attachments: an audio player when the song has recordings, and a switch to its sheet music (PDF).
+const audioFiles = computed(() => (preview.song?.attachments ?? []).filter((a) => a.kind === 'audio'))
+const pdfFiles = computed(() => (preview.song?.attachments ?? []).filter((a) => a.kind === 'pdf'))
+const showSheet = ref(false)
+watch(
+  () => preview.song?.id,
+  () => (showSheet.value = false),
+)
+const fileUrl = (a: Attachment) => api.attachmentUrl(app.libraryId, a.id)
 
 const info = computed(() => {
   const s = preview.song
@@ -86,6 +98,7 @@ function usesArrowKeys(el: Element | null): boolean {
       return !['button', 'submit', 'reset', 'checkbox', 'file', 'image', 'color'].includes(node.type)
     }
     if (node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) return true
+    if (node instanceof HTMLMediaElement) return true // the audio player seeks with the arrow keys
     if (node instanceof HTMLElement && node.isContentEditable) return true
     const role = node.getAttribute('role')
     if (role && ARROW_ROLES.has(role)) return true
@@ -155,6 +168,9 @@ function edit() {
           :youtube-url="preview.song.youtube_url"
           :can-edit="app.canEdit"
           :fullscreen="fs.active.value"
+          :has-sheet-music="pdfFiles.length > 0"
+          :sheet-music="showSheet && pdfFiles.length > 0"
+          @update:sheet-music="(v) => (showSheet = v)"
           @update:song-key="preview.changeKey"
           @update:dark="(d) => (app.dark = d)"
           @update:mode="(m) => (app.view = m)"
@@ -163,7 +179,9 @@ function edit() {
           @edit="edit"
           @fullscreen="fs.toggle"
         />
-        <div class="sheet-scroll">
+        <AudioBar v-if="audioFiles.length" :files="audioFiles" :url-for="fileUrl" />
+        <SheetMusic v-if="showSheet && pdfFiles.length" :files="pdfFiles" :url-for="fileUrl" />
+        <div v-else class="sheet-scroll">
           <SongSheet :song="preview.song" :target-key="preview.key" :mode="app.view" />
         </div>
       </template>

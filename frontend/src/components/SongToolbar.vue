@@ -16,8 +16,18 @@ const props = withDefaults(
     canExport?: boolean
     canEdit?: boolean
     fullscreen?: boolean
+    hasSheetMusic?: boolean
+    sheetMusic?: boolean
   }>(),
-  { info: '', youtubeUrl: '', canExport: true, canEdit: false, fullscreen: false },
+  {
+    info: '',
+    youtubeUrl: '',
+    canExport: true,
+    canEdit: false,
+    fullscreen: false,
+    hasSheetMusic: false,
+    sheetMusic: false,
+  },
 )
 
 const emit = defineEmits<{
@@ -28,6 +38,7 @@ const emit = defineEmits<{
   export: [format: ExportFormat]
   edit: []
   fullscreen: []
+  'update:sheetMusic': [show: boolean]
 }>()
 
 const options = computed(() => keyOptions(props.originalKey || props.songKey))
@@ -43,6 +54,16 @@ function choose(format: ExportFormat) {
 <template>
   <div class="song-toolbar">
     <div class="toolbar-buttons">
+      <button
+        v-if="hasSheetMusic"
+        class="control-btn sheet-toggle"
+        :class="{ active: sheetMusic }"
+        :aria-pressed="sheetMusic"
+        :title="sheetMusic ? 'Show the song' : 'Show sheet music'"
+        @click="emit('update:sheetMusic', !sheetMusic)"
+      >
+        <Icon name="bookOpen" />
+      </button>
       <button
         class="control-btn"
         :title="mode === 'chords' ? 'Show lyrics only' : 'Show chords'"
@@ -173,6 +194,18 @@ function choose(format: ExportFormat) {
 
 .control-btn:hover {
   color: rgba(0, 0, 0, 0.5);
+}
+
+/* On/off switch between the song text and its sheet music. */
+.sheet-toggle {
+  border-radius: 4px;
+  padding: 4px 6px;
+  margin: 0 -6px;
+}
+
+.sheet-toggle.active {
+  background: white;
+  color: var(--accent);
 }
 
 .export-menu {

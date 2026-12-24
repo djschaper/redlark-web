@@ -6,17 +6,21 @@ Local side (desktop app): ``/api/sync/...`` connects to an online account and ru
 
 from __future__ import annotations
 
+import tempfile
 from dataclasses import asdict
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from ..context import AppContext
 from ..core.model import SetItem, Song, SongSet
 from ..core.opensong import now_iso
 from ..local_settings import LocalLibrary
+from ..storage.attachments import AttachmentError
 from ..storage.base import NotFound
 from ..sync import RemoteStore, SyncEntry, SyncPlan, apply_sync, plan_sync
 from .deps import LibraryAccess, editable_library, get_ctx, library_access
@@ -28,10 +32,78 @@ router = APIRouter(tags=["sync"])
 
 @router.get("/api/libraries/{library_id}/sync/manifest")
 def manifest(access: LibraryAccess = Depends(library_access)):
+    songs = access.store.list_songs()
+    uuids = {s.id: s.uuid for s in songs}
     return {
-        "songs": [asdict(s) for s in access.store.list_songs()],
+        "songs": [asdict(s) for s in songs],
         "sets": [asdict(s) for s in access.store.list_sets()],
+        # Attachments are matched by their song's uuid and their file name.
+        "attachments": [
+            {
+                "song_uuid": uuids[a.song_id],
+                "filename": a.filename,
+                "label": a.label,
+                "sort_order": a.sort_order,
+                "sha256": a.sha256,
+                "size_bytes": a.size_bytes,
+                "updated_at": a.updated_at,
+            }
+            for a in access.store.all_attachments()
+            if uuids.get(a.song_id)
+        ],
     }
+
+
+def _song_attachment(access: LibraryAccess, song_uuid: str, filename: str):
+    song_id = access.store.find_song_id(uuid=song_uuid)
+    if not song_id:
+        raise HTTPException(404, "Song not found")
+    for a in access.store.list_attachments(song_id):
+        if a.filename.lower() == filename.lower():
+            return song_id, a
+    return song_id, None
+
+
+@router.get("/api/libraries/{library_id}/sync/songs/{song_uuid}/attachments/{filename}")
+def raw_attachment(song_uuid: str, filename: str, access: LibraryAccess = Depends(library_access)):
+    _, att = _song_attachment(access, song_uuid, filename)
+    if att is None:
+        raise HTTPException(404, "Attachment not found")
+    return FileResponse(access.store.attachment_path(att.id), media_type="application/octet-stream")
+
+
+@router.put("/api/libraries/{library_id}/sync/songs/{song_uuid}/attachments/{filename}")
+async def put_raw_attachment(
+    song_uuid: str,
+    filename: str,
+    request: Request,
+    label: str = "",
+    sort_order: int | None = None,
+    updated_at: str = "",
+    access: LibraryAccess = Depends(editable_library),
+    ctx: AppContext = Depends(get_ctx),
+):
+    """Upload one attachment's bytes (the request body), replacing the song's file of that name."""
+    song_id, _ = await run_in_threadpool(_song_attachment, access, song_uuid, filename)
+    limit = ctx.settings.attachment_max_mb * 1024 * 1024
+    with tempfile.SpooledTemporaryFile(max_size=1024 * 1024) as buf:
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > limit:
+                raise AttachmentError(f"The file is larger than the {ctx.settings.attachment_max_mb} MB limit", 413)
+            buf.write(chunk)
+        buf.seek(0)
+        att = await run_in_threadpool(
+            access.store.put_attachment,
+            song_id,
+            buf,
+            filename,
+            label=label,
+            sort_order=sort_order,
+            updated_at=updated_at,
+        )
+    return att.to_json()
 
 
 @router.get("/api/libraries/{library_id}/sync/songs/{song_id}")

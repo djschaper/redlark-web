@@ -36,12 +36,19 @@ import expand from '@fortawesome/fontawesome-free/svgs/solid/expand.svg?raw'
 import compress from '@fortawesome/fontawesome-free/svgs/solid/compress.svg?raw'
 import chevronLeft from '@fortawesome/fontawesome-free/svgs/solid/chevron-left.svg?raw'
 import chevronRight from '@fortawesome/fontawesome-free/svgs/solid/chevron-right.svg?raw'
+import headphones from '@fortawesome/fontawesome-free/svgs/solid/headphones.svg?raw'
+import paperclip from '@fortawesome/fontawesome-free/svgs/solid/paperclip.svg?raw'
+import bookOpen from '@fortawesome/fontawesome-free/svgs/solid/book-open.svg?raw'
+import fileAudio from '@fortawesome/fontawesome-free/svgs/solid/file-audio.svg?raw'
+import arrowUp from '@fortawesome/fontawesome-free/svgs/solid/arrow-up.svg?raw'
+import arrowDown from '@fortawesome/fontawesome-free/svgs/solid/arrow-down.svg?raw'
 import { computed } from 'vue'
 
 const ICONS = {
   print, filePdf, fileExport, moonRegular, moonSolid, youtube, save, folderOpen, fileMedical, copy, arrowLeft,
   circle, circleMinus, circleUser, gear, logout, search, plus, pen, music, alignLeft, grip, download, upload,
   list, xmark, rotate, bars, users, trash, fileCode, fileLines, expand, compress, chevronLeft, chevronRight,
+  headphones, paperclip, bookOpen, fileAudio, arrowUp, arrowDown,
 } as const
 
 export type IconName = keyof typeof ICONS

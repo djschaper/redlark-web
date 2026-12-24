@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, type SongInput } from '../lib/api'
 import { ALL_KEYS } from '../lib/chords'
+import AttachmentsEditor from '../components/AttachmentsEditor.vue'
 import Icon from '../components/Icon.vue'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
@@ -148,6 +149,11 @@ async function remove() {
         <textarea v-model="body" class="text-input lyrics-editor" spellcheck="false"></textarea>
       </div>
       <div class="field"><label>Notes</label><textarea v-model="form.notes" class="text-input" rows="2"></textarea></div>
+      <div class="field">
+        <span class="label">Recordings &amp; sheet music</span>
+        <AttachmentsEditor v-if="id" :song-id="id" />
+        <small v-else class="muted">Save the song first, then add audio recordings and PDF sheet music here.</small>
+      </div>
       <div class="row">
         <button class="btn" :disabled="saving || !form.title.trim()" @click="save">Save</button>
         <button class="btn secondary" @click="router.back()">Cancel</button>
