@@ -3,6 +3,12 @@ import type {
   Attachment,
   ExportFormat,
   LibraryInfo,
+  Org,
+  OrgMember,
+  OrgRole,
+  Person,
+  Roster,
+  Team,
   SetSummary,
   SongPayload,
   SongSetData,
@@ -46,6 +52,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
 
 const lib = (id: string) => `/api/libraries/${encodeURIComponent(id)}`
 const enc = encodeURIComponent
+const org = (id: string) => `/api/orgs/${encodeURIComponent(id)}`
 
 export interface SongInput {
   title: string
@@ -118,6 +125,29 @@ export const api = {
   addMember: (id: string, data: { email: string; role: string; password?: string; name?: string }) =>
     request('POST', `${lib(id)}/members`, data),
   removeMember: (id: string, userId: string) => request<void>('DELETE', `${lib(id)}/members/${enc(userId)}`),
+
+  orgs: () => request<Org[]>('GET', '/api/orgs'),
+  createOrg: (name: string) => request<Org>('POST', '/api/orgs', { name }),
+  renameOrg: (orgId: string, name: string) => request<Org>('PATCH', `${org(orgId)}`, { name }),
+  orgMembers: (orgId: string) => request<OrgMember[]>('GET', `${org(orgId)}/members`),
+  addOrgMember: (orgId: string, data: { email: string; role: OrgRole; password?: string; name?: string }) =>
+    request<OrgMember>('POST', `${org(orgId)}/members`, data),
+  removeOrgMember: (orgId: string, userId: string) => request<void>('DELETE', `${org(orgId)}/members/${enc(userId)}`),
+  people: (orgId: string) => request<Person[]>('GET', `${org(orgId)}/people`),
+  addPerson: (orgId: string, name: string) => request<Person>('POST', `${org(orgId)}/people`, { name }),
+  renamePerson: (orgId: string, personId: string, name: string) =>
+    request<Person>('PATCH', `${org(orgId)}/people/${enc(personId)}`, { name }),
+  deletePerson: (orgId: string, personId: string) => request<void>('DELETE', `${org(orgId)}/people/${enc(personId)}`),
+  teams: (orgId: string) => request<Team[]>('GET', `${org(orgId)}/teams`),
+  createTeam: (orgId: string, data: { name: string; person_ids: string[] }) =>
+    request<Team>('POST', `${org(orgId)}/teams`, data),
+  updateTeam: (orgId: string, teamId: string, data: { name: string; person_ids: string[] }) =>
+    request<Team>('PUT', `${org(orgId)}/teams/${enc(teamId)}`, data),
+  deleteTeam: (orgId: string, teamId: string) => request<void>('DELETE', `${org(orgId)}/teams/${enc(teamId)}`),
+  roster: (libId: string, setId: string) => request<Roster>('GET', `${lib(libId)}/sets/${enc(setId)}/roster`),
+  /** person_ids null with a team_id copies that team's people. */
+  saveRoster: (libId: string, setId: string, data: { team_id: string | null; person_ids: string[] | null }) =>
+    request<Roster>('PUT', `${lib(libId)}/sets/${enc(setId)}/roster`, data),
 
   songs: (libId: string) => request<SongSummary[]>('GET', `${lib(libId)}/songs`),
   tags: (libId: string) => request<TagCount[]>('GET', `${lib(libId)}/tags`),
