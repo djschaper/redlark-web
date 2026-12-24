@@ -69,30 +69,32 @@ async function print() {
         <span class="muted">Digital counts the lyrics as shown on screen at each set.</span>
       </p>
 
-      <table v-if="report.songs.length" class="data usage-songs">
-        <tr>
-          <th>CCLI #</th>
-          <th>Title</th>
-          <th>Author</th>
-          <th class="num">Sets</th>
-          <th class="num">Digital</th>
-          <th>Dates used</th>
-        </tr>
-        <tr v-for="s in report.songs" :key="s.song_id || s.title">
-          <td class="nowrap">
-            <span v-if="s.ccli">{{ s.ccli }}</span>
-            <span v-else class="error-text">Missing</span>
-          </td>
-          <td>
-            <RouterLink v-if="s.in_library" :to="`/songs/${encodeURIComponent(s.song_id)}/edit`">{{ s.title }}</RouterLink>
-            <template v-else>{{ s.title }} <small class="muted">(not in library)</small></template>
-          </td>
-          <td>{{ s.author }}</td>
-          <td class="num">{{ s.uses }}</td>
-          <td class="num">{{ s.uses }}</td>
-          <td class="muted">{{ s.dates.map(formatDate).join(', ') }}</td>
-        </tr>
-      </table>
+      <div v-if="report.songs.length" class="usage-scroll">
+        <table class="data usage-songs">
+          <tr>
+            <th>CCLI #</th>
+            <th>Title</th>
+            <th class="col-author">Author</th>
+            <th class="num">Sets</th>
+            <th class="num col-digital">Digital</th>
+            <th class="col-dates">Dates used</th>
+          </tr>
+          <tr v-for="s in report.songs" :key="s.song_id || s.title">
+            <td class="nowrap">
+              <span v-if="s.ccli">{{ s.ccli }}</span>
+              <span v-else class="error-text">Missing</span>
+            </td>
+            <td>
+              <RouterLink v-if="s.in_library" :to="`/songs/${encodeURIComponent(s.song_id)}/edit`">{{ s.title }}</RouterLink>
+              <template v-else>{{ s.title }} <small class="muted">(not in library)</small></template>
+            </td>
+            <td class="col-author">{{ s.author }}</td>
+            <td class="num">{{ s.uses }}</td>
+            <td class="num col-digital">{{ s.uses }}</td>
+            <td class="muted col-dates">{{ s.dates.map(formatDate).join(', ') }}</td>
+          </tr>
+        </table>
+      </div>
       <p v-else class="muted">No songs were used in sets in this date range.</p>
 
       <p v-if="missing.length" class="usage-note">
@@ -105,7 +107,7 @@ async function print() {
         <table class="data">
           <tr v-for="st in report.sets" :key="st.id">
             <td class="nowrap">{{ formatDate(st.date) }}</td>
-            <td>{{ st.name }}</td>
+            <td class="col-set-name">{{ st.name }}</td>
             <td class="muted">{{ st.songs.join(', ') }}</td>
           </tr>
         </table>
@@ -131,6 +133,27 @@ async function print() {
 
 .usage-summary {
   margin: 16px 0 8px;
+}
+
+.usage-scroll {
+  overflow-x: auto;
+}
+
+.usage-songs .col-dates {
+  min-width: 12em;
+}
+
+/* Phones: drop the columns that repeat (Digital equals Sets; a set's name often is its date). */
+@media (max-width: 600px) {
+  .usage-songs .col-author,
+  .usage-songs .col-digital,
+  .usage-details .col-set-name {
+    display: none;
+  }
+
+  .usage-songs .col-dates {
+    min-width: 8em;
+  }
 }
 
 .usage-songs .num {
