@@ -67,6 +67,13 @@ def list_songs(access: LibraryAccess = Depends(library_access)):
     return out
 
 
+def _song_out(store, song_id: str) -> dict:
+    """A song for the app: the render payload plus its attachments."""
+    out = song_payload(store.get_song(song_id), song_id)
+    out["attachments"] = [a.to_json() for a in store.list_attachments(song_id)]
+    return out
+
+
 @router.get("/tags")
 def list_tags(access: LibraryAccess = Depends(library_access)):
     """Every tag used in this library with its song count, most used first (for autocomplete)."""
@@ -76,7 +83,7 @@ def list_tags(access: LibraryAccess = Depends(library_access)):
 @router.get("/songs/{song_id}")
 def get_song(song_id: str, access: LibraryAccess = Depends(library_access)):
     try:
-        return song_payload(access.store.get_song(song_id), song_id)
+        return _song_out(access.store, song_id)
     except NotFound as exc:
         raise _not_found(exc)
 
@@ -118,7 +125,7 @@ def _apply_song(song: Song, data: SongIn, store) -> Song:
 def create_song(data: SongIn, access: LibraryAccess = Depends(editable_library)):
     song = _apply_song(Song(), data, access.store)
     new_id = access.store.save_song(song)
-    return song_payload(access.store.get_song(new_id), new_id)
+    return _song_out(access.store, new_id)
 
 
 @router.put("/songs/{song_id}")
@@ -132,7 +139,7 @@ def update_song(song_id: str, data: SongIn, access: LibraryAccess = Depends(edit
     if data.chordpro is None and data.lyrics == lyrics_before:
         song.lyrics = lyrics_before  # untouched: keep the exact original text
     new_id = access.store.save_song(song, song_id)
-    return song_payload(access.store.get_song(new_id), new_id)
+    return _song_out(access.store, new_id)
 
 
 @router.delete("/songs/{song_id}", status_code=204)

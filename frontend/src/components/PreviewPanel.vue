@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, printHtml, saveBlob } from '../lib/api'
 import { parseKey, transposeChord } from '../lib/chords'
 import { useFullscreen } from '../lib/fullscreen'
-import type { ExportFormat } from '../lib/types'
+import type { Attachment, ExportFormat } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
 import { useSetStore } from '../stores/set'
+import AudioBar from './AudioBar.vue'
 import Icon from './Icon.vue'
+import SheetMusic from './SheetMusic.vue'
 import SongSheet from './SongSheet.vue'
 import SongToolbar from './SongToolbar.vue'
 import TagChips from './TagChips.vue'
@@ -27,6 +29,16 @@ const fs = useFullscreen(windowEl, {
   shortcutTarget: () =>
     preview.song && windowEl.value?.getClientRects().length ? windowEl.value : null,
 })
+
+// Attachments: an audio player when the song has recordings, and a switch to its sheet music (PDF).
+const audioFiles = computed(() => (preview.song?.attachments ?? []).filter((a) => a.kind === 'audio'))
+const pdfFiles = computed(() => (preview.song?.attachments ?? []).filter((a) => a.kind === 'pdf'))
+const showSheet = ref(false)
+watch(
+  () => preview.song?.id,
+  () => (showSheet.value = false),
+)
+const fileUrl = (a: Attachment) => api.attachmentUrl(app.libraryId, a.id)
 
 const info = computed(() => {
   const s = preview.song
@@ -90,6 +102,7 @@ function usesArrowKeys(el: Element | null): boolean {
       return !['button', 'submit', 'reset', 'checkbox', 'file', 'image', 'color'].includes(node.type)
     }
     if (node instanceof HTMLTextAreaElement || node instanceof HTMLSelectElement) return true
+    if (node instanceof HTMLMediaElement) return true // the audio player seeks with the arrow keys
     if (node instanceof HTMLElement && node.isContentEditable) return true
     const role = node.getAttribute('role')
     if (role && ARROW_ROLES.has(role)) return true
@@ -131,7 +144,7 @@ function edit() {
 
 <template>
   <div id="preview" class="panel">
-    <h2>Preview <span v-if="busy || preview.loading" class="mini-loader"></span></h2>
+    <span v-if="busy || preview.loading" class="mini-loader preview-loader" aria-label="Loading"></span>
     <div id="preview-window" ref="windowEl" :class="{ dark: app.dark, 'is-fullscreen': fs.active.value }">
       <template v-if="preview.song">
         <nav v-if="setIndex >= 0" class="set-nav" aria-label="Songs in the set">
@@ -159,6 +172,9 @@ function edit() {
           :youtube-url="preview.song.youtube_url"
           :can-edit="app.canEdit"
           :fullscreen="fs.active.value"
+          :has-sheet-music="pdfFiles.length > 0"
+          :sheet-music="showSheet && pdfFiles.length > 0"
+          @update:sheet-music="(v) => (showSheet = v)"
           @update:song-key="preview.changeKey"
           @update:dark="(d) => (app.dark = d)"
           @update:mode="(m) => (app.view = m)"
@@ -174,7 +190,9 @@ function edit() {
           clickable
           @pick="(t) => emit('searchTag', t)"
         />
-        <div class="sheet-scroll">
+        <AudioBar v-if="audioFiles.length" :files="audioFiles" :url-for="fileUrl" />
+        <SheetMusic v-if="showSheet && pdfFiles.length" :files="pdfFiles" :url-for="fileUrl" />
+        <div v-else class="sheet-scroll">
           <SongSheet :song="preview.song" :target-key="preview.key" :mode="app.view" />
         </div>
       </template>
@@ -187,13 +205,20 @@ function edit() {
 #preview {
   flex: 1;
   min-width: 0;
+  padding: 0;
+  position: relative;
+}
+
+.preview-loader {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
 }
 
 #preview-window {
   flex: 1;
   min-height: 0;
-  border: 1px solid var(--accent);
-  border-radius: 5px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -202,17 +227,17 @@ function edit() {
 }
 
 .preview-tags {
-  padding: 6px 10px 0;
+  padding: 8px 12px 0;
 }
 
 .sheet-scroll {
   flex: 1;
   overflow: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
 }
 
-.sheet-scroll::-webkit-scrollbar {
-  display: none;
+.sheet-scroll .song-sheet {
+  padding: 16px 24px;
 }
 
 /* Full screen: the Fullscreen API, or the CSS fallback that covers the window. */
@@ -220,8 +245,6 @@ function edit() {
   position: fixed;
   inset: 0;
   z-index: 100;
-  border: none;
-  border-radius: 0;
 }
 
 #preview-window:fullscreen {
@@ -236,24 +259,37 @@ function edit() {
 .set-nav {
   display: flex;
   align-items: center;
-  background: var(--accent-dark);
-  color: white;
-  min-height: 40px;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--surface);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font);
 }
 
 .set-nav button {
   background: none;
   border: none;
-  color: white;
-  font-size: 18px;
-  width: 52px;
-  align-self: stretch;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 15px;
+  width: 36px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 
+.set-nav button:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
 .set-nav button:disabled {
-  opacity: 0.3;
+  opacity: 0.35;
   cursor: default;
+  background: none;
 }
 
 .set-nav-label {
@@ -261,11 +297,19 @@ function edit() {
   min-width: 0;
   display: flex;
   justify-content: center;
+  align-items: baseline;
   gap: 8px;
-  font-size: 14px;
+  font-size: 13px;
+}
+
+.set-nav-label b {
+  font-weight: 500;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .set-nav-title {
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -273,9 +317,20 @@ function edit() {
 
 .preview-empty {
   margin: auto;
-  color: var(--muted);
-  font-style: italic;
+  color: var(--text-2);
   padding: 20px;
   text-align: center;
+  font-family: var(--font);
+}
+
+@media (max-width: 900px) {
+  .set-nav button {
+    width: 44px;
+    height: 44px;
+    font-size: 18px;
+  }
+  .sheet-scroll .song-sheet {
+    padding: 12px 14px;
+  }
 }
 </style>

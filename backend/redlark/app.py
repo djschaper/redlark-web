@@ -13,6 +13,7 @@ from . import __version__
 from .config import Settings, get_settings
 from .context import AppContext
 from .render.pdf import PdfUnavailable
+from .storage.attachments import AttachmentError
 
 log = logging.getLogger("redlark")
 
@@ -22,15 +23,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Redlark", version=__version__)
     app.state.ctx = AppContext(settings)
 
-    from .api import account, library, sync
+    from .api import account, attachments, library, sync
 
     app.include_router(account.router)
     app.include_router(library.router)
+    app.include_router(attachments.router)
     app.include_router(sync.router)
 
     @app.exception_handler(PermissionError)
     async def _perm(_: Request, exc: PermissionError):
         return JSONResponse({"detail": str(exc) or "Not allowed"}, status_code=403)
+
+    @app.exception_handler(AttachmentError)
+    async def _attachment(_: Request, exc: AttachmentError):
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
     @app.exception_handler(PdfUnavailable)
     async def _pdf(_: Request, exc: PdfUnavailable):

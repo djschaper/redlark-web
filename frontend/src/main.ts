@@ -2,6 +2,7 @@ import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import App from './App.vue'
+import '@fontsource-variable/inter'
 import './styles/main.css'
 import HomeView from './views/HomeView.vue'
 

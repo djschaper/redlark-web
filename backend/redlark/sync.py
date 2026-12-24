@@ -1,21 +1,28 @@
 """Two-way sync between a local library and an online library.
 
-Songs match by uuid, sets by name. A change is detected by comparing each side's
+Songs match by uuid, sets by name, attachments by their song's uuid and file name. A change is detected by comparing each side's
 ``last_modified`` with the time of the previous sync:
 
 * changed on one side only -> copy it to the other side
 * changed on both sides    -> conflict, resolved by the user ("local" or "remote")
 * only on one side         -> copy it across (deletions are not propagated)
+
+An attachment whose bytes, label and order match on both sides is left alone, whatever its times.
+Attachment bytes go through temporary files, never wholly in memory.
 """
 
 from __future__ import annotations
 
+import tempfile
 from dataclasses import asdict, dataclass, field
-from typing import Literal
+from pathlib import Path
+from typing import BinaryIO, Literal
+from urllib.parse import quote
 
 import httpx
 
 from .core.model import SetItem, Song, SongSet
+from .storage.attachments import sync_name
 from .storage.base import LibraryStore, NotFound, SetSummary, SongSummary
 
 Action = Literal["push", "pull", "conflict", "same"]
@@ -23,14 +30,20 @@ Action = Literal["push", "pull", "conflict", "same"]
 
 @dataclass
 class SyncEntry:
-    key: str  # "song:<uuid>" or "set:<name>"
-    kind: Literal["song", "set"]
+    key: str  # "song:<uuid>", "set:<name>" or "file:<song uuid>/<file name>"
+    kind: Literal["song", "set", "attachment"]
     title: str
     action: Action
     local_id: str | None = None
     remote_id: str | None = None
     local_modified: str = ""
     remote_modified: str = ""
+    # Attachments only: the song's uuid, and the file's name, label and order on the side it's copied from.
+    song_uuid: str = ""
+    filename: str = ""
+    remote_filename: str = ""
+    local_meta: dict = field(default_factory=dict)
+    remote_meta: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -44,7 +57,11 @@ class SyncPlan:
         return out
 
     def to_json(self) -> dict:
-        return {"summary": self.summary(), "entries": [asdict(e) for e in self.entries if e.action != "same"]}
+        public = ("key", "kind", "title", "action", "local_id", "remote_id", "local_modified", "remote_modified")
+        return {
+            "summary": self.summary(),
+            "entries": [{k: getattr(e, k) for k in public} for e in self.entries if e.action != "same"],
+        }
 
 
 class RemoteStore:
@@ -54,7 +71,9 @@ class RemoteStore:
 
     def __init__(self, base_url: str, token: str, library_id: str, client: httpx.Client | None = None):
         self.base = base_url.rstrip("/") + f"/api/libraries/{library_id}/sync"
-        self.client = client or httpx.Client(timeout=60, headers={"Authorization": f"Bearer {token}"})
+        self.client = client or httpx.Client(timeout=120, headers={"Authorization": f"Bearer {token}"})
+        # Filled by manifest(). Empty from a server that doesn't have attachments yet.
+        self.attachments: list[dict] = []
 
     def _get(self, path: str):
         r = self.client.get(self.base + path)
@@ -65,6 +84,7 @@ class RemoteStore:
 
     def manifest(self) -> tuple[list[SongSummary], list[SetSummary]]:
         data = self._get("/manifest")
+        self.attachments = list(data.get("attachments", []))
         return [SongSummary(**s) for s in data["songs"]], [SetSummary(**s) for s in data["sets"]]
 
     def get_song(self, song_id: str) -> Song:
@@ -85,6 +105,26 @@ class RemoteStore:
         r = self.client.put(self.base + "/sets", json=asdict(song_set))
         r.raise_for_status()
         return r.json()["id"]
+
+    def _att_url(self, song_uuid: str, filename: str) -> str:
+        return self.base + f"/songs/{quote(song_uuid, safe='')}/attachments/{quote(filename, safe='')}"
+
+    def download_attachment(self, song_uuid: str, filename: str, out: BinaryIO) -> None:
+        with self.client.stream("GET", self._att_url(song_uuid, filename)) as r:
+            if r.status_code == 404:
+                raise NotFound(filename)
+            r.raise_for_status()
+            for chunk in r.iter_bytes(1024 * 1024):
+                out.write(chunk)
+
+    def upload_attachment(
+        self, song_uuid: str, filename: str, path: Path, *, label: str, sort_order: int, updated_at: str
+    ) -> dict:
+        params = {"label": label, "sort_order": sort_order, "updated_at": updated_at}
+        with path.open("rb") as f:
+            r = self.client.put(self._att_url(song_uuid, filename), params=params, content=f)
+        r.raise_for_status()
+        return r.json()
 
 
 def _changed(modified: str, since: str) -> bool:
@@ -156,15 +196,101 @@ def plan_sync(local: LibraryStore, remote: RemoteStore, last_sync: str = "") -> 
                 rs.last_modified if rs else "",
             )
         )
+
+    # Attachments, for songs that are (or will be, once songs are copied) on both sides.
+    titles = {u: s.title for u, s in r_by_uuid.items()} | {u: s.title for u, s in l_songs.items()}
+    local_uuid = {s.id: s.uuid for s in l_songs.values()}
+    l_atts: dict[str, dict] = {}
+    for a in local.all_attachments():
+        uuid = local_uuid.get(a.song_id)
+        if uuid:
+            l_atts[f"file:{uuid}/{sync_name(a.filename, a.content_type)}"] = {
+                "uuid": uuid,
+                "id": a.id,
+                "filename": a.filename,
+                "label": a.label,
+                "sort_order": a.sort_order,
+                "sha256": a.sha256,
+                "updated_at": a.updated_at,
+            }
+    r_atts: dict[str, dict] = {}
+    for a in remote.attachments:
+        r_atts[f"file:{a['song_uuid']}/{sync_name(a['filename'])}"] = {**a, "uuid": a["song_uuid"]}
+
+    def same_file(la: dict, ra: dict) -> bool:
+        return all(la.get(k) == ra.get(k) for k in ("sha256", "label", "sort_order"))
+
+    for key in sorted(set(l_atts) | set(r_atts)):
+        la, ra = l_atts.get(key), r_atts.get(key)
+        any_side: dict = la or ra  # type: ignore[assignment]
+        if la and not ra:
+            action = "push"
+        elif ra and not la:
+            action = "pull"
+        elif same_file(la, ra):  # type: ignore[arg-type]
+            action = "same"
+        else:
+            action = decide(la["updated_at"], ra["updated_at"])  # type: ignore[index]
+            if action == "same":  # same times but different files: let the user choose
+                action = "conflict"
+        plan.entries.append(
+            SyncEntry(
+                key,
+                "attachment",
+                f"{titles.get(any_side['uuid'], '')}: {any_side['filename']}",
+                action,
+                la["id"] if la else None,
+                ra["filename"] if ra else None,
+                la["updated_at"] if la else "",
+                ra["updated_at"] if ra else "",
+                song_uuid=any_side["uuid"],
+                filename=la["filename"] if la else "",
+                remote_filename=ra["filename"] if ra else "",
+                local_meta={k: la[k] for k in ("label", "sort_order", "updated_at")} if la else {},
+                remote_meta={k: ra[k] for k in ("label", "sort_order", "updated_at")} if ra else {},
+            )
+        )
     return plan
+
+
+def _push_attachment(local: LibraryStore, remote: RemoteStore, e: SyncEntry) -> None:
+    m = e.local_meta
+    remote.upload_attachment(
+        e.song_uuid,
+        e.filename,
+        local.attachment_path(e.local_id),  # type: ignore[arg-type]
+        label=m.get("label", ""),
+        sort_order=m.get("sort_order", 0),
+        updated_at=m.get("updated_at", ""),
+    )
+
+
+def _pull_attachment(local: LibraryStore, remote: RemoteStore, e: SyncEntry) -> bool:
+    song_id = local.find_song_id(uuid=e.song_uuid)
+    if not song_id:
+        return False
+    m = e.remote_meta
+    with tempfile.TemporaryFile() as buf:
+        remote.download_attachment(e.song_uuid, e.remote_filename, buf)
+        buf.seek(0)
+        local.put_attachment(
+            song_id,
+            buf,
+            e.filename or e.remote_filename,
+            label=m.get("label", ""),
+            sort_order=m.get("sort_order"),
+            updated_at=m.get("updated_at", ""),
+        )
+    return True
 
 
 def apply_sync(
     local: LibraryStore, remote: RemoteStore, plan: SyncPlan, resolutions: dict[str, Literal["local", "remote", "skip"]]
 ) -> dict[str, int]:
     counts = {"pushed": 0, "pulled": 0, "skipped": 0}
-    # Songs before sets, so set items can be resolved to song ids on the receiving side.
-    for e in sorted(plan.entries, key=lambda e: e.kind != "song"):
+    # Songs first, so set items and attachments can be matched to songs on the receiving side.
+    order = {"song": 0, "set": 1, "attachment": 2}
+    for e in sorted(plan.entries, key=lambda e: order[e.kind]):
         action = e.action
         if action == "conflict":
             res = resolutions.get(e.key, "skip")
@@ -173,7 +299,15 @@ def apply_sync(
             if action == "skip":
                 counts["skipped"] += 1
             continue
-        if e.kind == "song":
+        if e.kind == "attachment":
+            if action == "push":
+                _push_attachment(local, remote, e)
+                counts["pushed"] += 1
+            elif _pull_attachment(local, remote, e):
+                counts["pulled"] += 1
+            else:
+                counts["skipped"] += 1
+        elif e.kind == "song":
             if action == "push":
                 remote.save_song(local.get_song(e.local_id))  # type: ignore[arg-type]
                 counts["pushed"] += 1

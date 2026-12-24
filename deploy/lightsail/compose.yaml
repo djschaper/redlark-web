@@ -7,6 +7,10 @@ services:
     restart: unless-stopped
     environment:
       REDLARK_DATABASE_URL: sqlite:////data/redlark.db
+      # Song audio and PDF files. Per-file and whole-server limits in MB (the disk is 40 GB).
+      REDLARK_ATTACHMENTS_DIR: /data/attachments
+      REDLARK_ATTACHMENT_MAX_MB: ${REDLARK_ATTACHMENT_MAX_MB:-50}
+      REDLARK_ATTACHMENTS_MAX_TOTAL_MB: ${REDLARK_ATTACHMENTS_MAX_TOTAL_MB:-10240}
       REDLARK_COOKIE_SECURE: "true"
       REDLARK_ALLOW_SIGNUP: "false"
     volumes:

@@ -44,7 +44,7 @@ def info(ctx: AppContext = Depends(get_ctx), user: User | None = Depends(optiona
     if ctx.mode == "local":
         assert ctx.local
         s = ctx.local.load()
-        out.update(display_mode=s.display_mode, default_view=s.default_view, active_library=s.active_library)
+        out.update(display_mode=s.display_mode, theme=s.theme, default_view=s.default_view, active_library=s.active_library)
     return out
 
 
@@ -303,6 +303,7 @@ def remove_member(
 class SettingsPatch(BaseModel):
     online_url: str | None = None
     display_mode: Literal["light", "dark"] | None = None
+    theme: Literal["system", "light", "dark"] | None = None
     default_view: Literal["chords", "lyrics"] | None = None
     active_library: str | None = None
 

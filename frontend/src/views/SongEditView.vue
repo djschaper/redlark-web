@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, type SongInput } from '../lib/api'
 import { ALL_KEYS } from '../lib/chords'
+import AttachmentsEditor from '../components/AttachmentsEditor.vue'
 import Icon from '../components/Icon.vue'
 import TagInput from '../components/TagInput.vue'
 import type { TagCount } from '../lib/types'
@@ -157,6 +158,11 @@ async function remove() {
         <textarea v-model="body" class="text-input lyrics-editor" spellcheck="false"></textarea>
       </div>
       <div class="field"><label>Notes</label><textarea v-model="form.notes" class="text-input" rows="2"></textarea></div>
+      <div class="field">
+        <span class="label">Recordings &amp; sheet music</span>
+        <AttachmentsEditor v-if="id" :song-id="id" />
+        <small v-else class="muted">Save the song first, then add audio recordings and PDF sheet music here.</small>
+      </div>
       <div class="row">
         <button class="btn" :disabled="saving || !form.title.trim()" @click="save">Save</button>
         <button class="btn secondary" @click="router.back()">Cancel</button>
@@ -171,6 +177,8 @@ async function remove() {
 <style>
 .edit-head h2 {
   padding-bottom: 0;
+  font-size: 22px;
+  font-weight: 700;
 }
 
 .edit-head {
@@ -197,7 +205,7 @@ async function remove() {
 }
 
 .lyrics-editor {
-  font-family: Consolas, 'Courier New', monospace;
+  font-family: Consolas, 'Cascadia Mono', 'Courier New', monospace;
   min-height: 420px;
   white-space: pre;
   overflow: auto;

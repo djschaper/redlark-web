@@ -14,6 +14,7 @@ from .config import Settings
 from .db.models import Library, Membership, User
 from .db.session import create_all, make_engine, make_sessionmaker
 from .local_settings import LocalLibrary, LocalSettingsStore
+from .storage.attachments import AttachmentConfig
 from .storage.base import LibraryStore
 from .storage.folder import FolderStore
 from .storage.sql import SqlStore
@@ -45,16 +46,29 @@ class AppContext:
             self.local = LocalSettingsStore(settings.data_dir)
 
     # ------------------------------------------------------------ local mode
+    def attachment_config(self, root: Path) -> AttachmentConfig:
+        mb = 1024 * 1024
+        return AttachmentConfig(
+            root=root,
+            max_bytes=self.settings.attachment_max_mb * mb,
+            max_total_bytes=self.settings.attachments_max_total_mb * mb,
+        )
+
     def _open_local(self, lib: LocalLibrary) -> LibraryStore:
         if lib.kind == "folder":
-            return FolderStore(lib.path, set_song_path=lib.set_song_path)
+            return FolderStore(
+                lib.path,
+                set_song_path=lib.set_song_path,
+                max_attachment_bytes=self.settings.attachment_max_mb * 1024 * 1024,
+            )
         path = Path(lib.path)
         path.parent.mkdir(parents=True, exist_ok=True)
         engine = make_engine(f"sqlite:///{path}")
         create_all(engine)
         sessions = make_sessionmaker(engine)
         lib_id = SqlStore.ensure_library(sessions, lib.name)
-        return SqlStore(sessions, lib_id)
+        # A .db library's files go in an Attachments folder next to the .db file.
+        return SqlStore(sessions, lib_id, attachments=self.attachment_config(path.parent / "Attachments"))
 
     def local_store(self, lib: LocalLibrary) -> LibraryStore:
         sig = lib.model_dump_json()
@@ -102,4 +116,10 @@ class AppContext:
             role = membership_role(db, user, library_id)
             if role is None:
                 return None
-            return SqlStore(self.sessions, library_id, read_only=(role == "viewer")), role
+            store = SqlStore(
+                self.sessions,
+                library_id,
+                read_only=(role == "viewer"),
+                attachments=self.attachment_config(self.settings.server_attachments_dir()),
+            )
+            return store, role

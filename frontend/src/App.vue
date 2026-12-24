@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import NavHeader from './components/NavHeader.vue'
 import { desktop } from './lib/desktop'
@@ -9,6 +9,12 @@ const app = useAppStore()
 const route = useRoute()
 const router = useRouter()
 const ready = ref(false)
+
+// Dark mode also on <html>, so the page behind the app, scrollbars and form controls match.
+watchEffect(() => {
+  document.documentElement.classList.toggle('dark', app.dark)
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', app.dark ? '#0a0e14' : '#1d2838')
+})
 const error = ref('')
 
 onMounted(async () => {
@@ -62,9 +68,10 @@ async function openUpdate() {
 
 <style>
 .update-banner {
-  background: var(--accent);
-  color: white;
-  padding: 6px 12px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 16px;
   display: flex;
   gap: 10px;
   align-items: center;
@@ -77,7 +84,7 @@ async function openUpdate() {
   margin-left: auto;
   background: none;
   border: none;
-  color: white;
+  color: inherit;
   font-size: 18px;
   cursor: pointer;
 }

@@ -1,5 +1,6 @@
 import type {
   AppInfo,
+  Attachment,
   ExportFormat,
   LibraryInfo,
   SetSummary,
@@ -7,6 +8,7 @@ import type {
   SongSetData,
   SongSummary,
   TagCount,
+  Theme,
   ViewMode,
 } from './types'
 
@@ -125,6 +127,22 @@ export const api = {
     request<SongPayload>('PUT', `${lib(libId)}/songs/${enc(songId)}`, data),
   deleteSong: (libId: string, songId: string) => request<void>('DELETE', `${lib(libId)}/songs/${enc(songId)}`),
 
+  attachments: (libId: string, songId: string) =>
+    request<Attachment[]>('GET', `${lib(libId)}/songs/${enc(songId)}/attachments`),
+  uploadAttachment: (libId: string, songId: string, file: File, label = '') => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    form.append('label', label)
+    return request<Attachment>('POST', `${lib(libId)}/songs/${enc(songId)}/attachments`, form)
+  },
+  updateAttachment: (libId: string, id: string, data: { label?: string; sort_order?: number }) =>
+    request<Attachment>('PATCH', `${lib(libId)}/attachments/${enc(id)}`, data),
+  reorderAttachments: (libId: string, songId: string, ids: string[]) =>
+    request<Attachment[]>('PUT', `${lib(libId)}/songs/${enc(songId)}/attachments/order`, { ids }),
+  deleteAttachment: (libId: string, id: string) => request<void>('DELETE', `${lib(libId)}/attachments/${enc(id)}`),
+  /** Address of the file itself, for an <audio> player or the PDF viewer (the login cookie goes along). */
+  attachmentUrl: (libId: string, id: string) => `${lib(libId)}/attachments/${enc(id)}/content`,
+
   sets: (libId: string) => request<SetSummary[]>('GET', `${lib(libId)}/sets`),
   set: (libId: string, setId: string) => request<SongSetData>('GET', `${lib(libId)}/sets/${enc(setId)}`),
   saveSet: (libId: string, name: string, items: { song_id: string; key: string }[]) =>
@@ -197,6 +215,7 @@ export interface LocalLibrary {
 export interface LocalSettings {
   online_url: string
   display_mode: 'light' | 'dark'
+  theme: Theme
   default_view: ViewMode
   libraries: LocalLibrary[]
   active_library: string
@@ -207,7 +226,7 @@ export interface SyncPreview {
   summary: Record<'push' | 'pull' | 'conflict' | 'same', number>
   entries: {
     key: string
-    kind: 'song' | 'set'
+    kind: 'song' | 'set' | 'attachment'
     title: string
     action: 'push' | 'pull' | 'conflict'
     local_modified: string

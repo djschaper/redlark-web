@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Protocol
+from pathlib import Path
+from typing import BinaryIO, Protocol
 
 from ..core.model import Song, SongSet
+from .attachments import Attachment
 
 
 class NotFound(KeyError):
@@ -44,6 +46,30 @@ class LibraryStore(Protocol):
     def get_set(self, set_id: str) -> SongSet: ...
     def save_set(self, song_set: SongSet, set_id: str | None = None, *, keep_timestamp: bool = False) -> str: ...
     def delete_set(self, set_id: str) -> None: ...
+
+    # Attachments (audio and PDF files on a song). ``add`` picks a free file name; ``put`` (sync)
+    # replaces the song's file of that name. Both raise AttachmentError for a file that can't be kept.
+    def list_attachments(self, song_id: str) -> list[Attachment]: ...
+    def all_attachments(self) -> list[Attachment]: ...
+    def get_attachment(self, attachment_id: str) -> Attachment: ...
+    def attachment_path(self, attachment_id: str) -> Path: ...
+    def add_attachment(
+        self, song_id: str, src: BinaryIO, filename: str, *, label: str = "", created_by: str | None = None
+    ) -> Attachment: ...
+    def put_attachment(
+        self,
+        song_id: str,
+        src: BinaryIO,
+        filename: str,
+        *,
+        label: str = "",
+        sort_order: int | None = None,
+        updated_at: str = "",
+    ) -> Attachment: ...
+    def update_attachment(
+        self, attachment_id: str, *, label: str | None = None, sort_order: int | None = None
+    ) -> Attachment: ...
+    def delete_attachment(self, attachment_id: str) -> None: ...
 
 
 def parse_set_date(name: str) -> date | None:

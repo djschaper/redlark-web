@@ -45,6 +45,7 @@ async function load() {
 async function savePrefs() {
   if (app.isLocal && settings.value) {
     settings.value = await api.updateSettings({
+      theme: app.theme,
       display_mode: app.dark ? 'dark' : 'light',
       default_view: app.view,
     })
@@ -158,23 +159,25 @@ async function openWebsite() {
       <h2>Settings</h2>
 
       <div class="field">
-        <span class="label">Display</span>
-        <div class="row">
-          <label><input type="radio" :value="false" v-model="app.dark" /> Light</label>
-          <label><input type="radio" :value="true" v-model="app.dark" /> Dark</label>
+        <span class="label" id="theme-label">Theme</span>
+        <div class="segmented" role="group" aria-labelledby="theme-label">
+          <button type="button" :aria-pressed="app.theme === 'system'" @click="app.theme = 'system'">System</button>
+          <button type="button" :aria-pressed="app.theme === 'light'" @click="app.theme = 'light'">Light</button>
+          <button type="button" :aria-pressed="app.theme === 'dark'" @click="app.theme = 'dark'">Dark</button>
         </div>
+        <small class="muted">System follows your device's light or dark setting. The moon button on a song also switches it.</small>
       </div>
       <div class="field">
-        <span class="label">Default song view</span>
-        <div class="row">
-          <label><input type="radio" value="chords" v-model="app.view" /> Chords</label>
-          <label><input type="radio" value="lyrics" v-model="app.view" /> Lyrics only</label>
+        <span class="label" id="view-label">Default song view</span>
+        <div class="segmented" role="group" aria-labelledby="view-label">
+          <button type="button" :aria-pressed="app.view === 'chords'" @click="app.view = 'chords'">Chords</button>
+          <button type="button" :aria-pressed="app.view === 'lyrics'" @click="app.view = 'lyrics'">Lyrics only</button>
         </div>
       </div>
       <div class="row"><button class="btn" @click="savePrefs">Save</button></div>
 
       <template v-if="app.isLocal && settings">
-        <h2 style="margin-top: 24px">Libraries on this computer</h2>
+        <h3>Libraries on this computer</h3>
         <table class="data">
           <tr><th>Name</th><th>Location</th><th>Sets song path</th><th>Online</th><th></th></tr>
           <tr v-for="lib in settings.libraries" :key="lib.id">
@@ -217,7 +220,7 @@ async function openWebsite() {
           </div>
         </div>
 
-        <h2 style="margin-top: 24px">Sync with an online account</h2>
+        <h3>Sync with an online account</h3>
         <p class="muted">
           <small>Link a library on this computer to one of your online libraries to sync songs and sets both
           ways. Redlark itself always runs from this computer.</small>
@@ -251,7 +254,7 @@ async function openWebsite() {
           <table class="data" v-if="plan.entries.length">
             <tr><th>Item</th><th>Action</th></tr>
             <tr v-for="e in plan.entries" :key="e.key">
-              <td>{{ e.kind === 'set' ? 'Set: ' : '' }}{{ e.title }}</td>
+              <td>{{ e.kind === 'set' ? 'Set: ' : e.kind === 'attachment' ? 'File: ' : '' }}{{ e.title }}</td>
               <td>
                 <template v-if="e.action === 'conflict'">
                   <select v-model="resolutions[e.key]" class="text-input">
@@ -284,9 +287,16 @@ async function openWebsite() {
 
 .sync-plan {
   margin-top: 20px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  padding: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+}
+
+.sync-plan h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 8px;
 }
 
 @media (max-width: 700px) {

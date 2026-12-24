@@ -79,23 +79,24 @@ function toEntry(song: SongSummary): SetEntry {
   <div id="songs" class="panel">
     <h2>
       Songs
-      <span class="heading-actions">
-        <button
-          class="dark-button list-mode"
-          :class="{ active: showTags }"
-          :title="showTags ? 'Hide tags in the song list' : 'Show tags in the song list'"
-          :aria-pressed="showTags"
-          @click="toggleTags"
-        >
-          <Icon name="tags" />
-        </button>
-        <button v-if="app.canEdit" class="dark-button" title="New song" @click="emit('newSong')">
-          <Icon name="plus" />
-        </button>
-      </span>
+      <span v-if="app.songs.length" class="count">{{ app.songs.length }}</span>
+      <span class="spacer"></span>
+      <button
+        class="dark-button list-mode"
+        :title="showTags ? 'Hide tags in the song list' : 'Show tags in the song list'"
+        :aria-label="showTags ? 'Hide tags in the song list' : 'Show tags in the song list'"
+        :aria-pressed="showTags"
+        @click="toggleTags"
+      >
+        <Icon name="tags" />
+      </button>
+      <button v-if="app.canEdit" class="dark-button" title="New song" aria-label="New song" @click="emit('newSong')">
+        <Icon name="plus" />
+      </button>
     </h2>
     <div id="song-searchbox-container">
-      <input id="song-searchbox" v-model="search" type="search" placeholder="" aria-label="Search songs"
+      <Icon name="search" class="search-icon" />
+      <input id="song-searchbox" v-model="search" type="search" placeholder="Search songs" aria-label="Search songs"
         @keydown.enter.exact.prevent="addTopResult"
         @keydown.shift.enter.exact.prevent="previewTopResult"
         @keydown.esc.exact.prevent="search = ''"
@@ -103,7 +104,7 @@ function toEntry(song: SongSummary): SetEntry {
       <button v-if="search" class="search-clear" title="Clear search" aria-label="Clear search" @click="clearSearch">
         <Icon name="xmark" />
       </button>
-      <Icon name="search" />
+      <kbd v-else class="search-hint" title="Ctrl+K jumps here">Ctrl K</kbd>
     </div>
     <div v-if="app.songsLoading && !app.songs.length" class="object-list"><div class="loader"></div></div>
     <div v-else-if="!app.libraryId" class="object-list empty-hint">
@@ -139,7 +140,7 @@ function toEntry(song: SongSummary): SetEntry {
             :style="{ opacity: song.recency }"
             :title="`Last set: ${song.last_set}`"
           ><Icon name="circle" /></span>
-          <button class="add" title="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
+          <button class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
         </li>
       </template>
     </draggable>
@@ -148,26 +149,35 @@ function toEntry(song: SongSummary): SetEntry {
 
 <style>
 #songs {
-  width: 320px;
-  min-width: 320px;
+  width: 300px;
+  min-width: 300px;
 }
 
 #song-searchbox-container {
-  margin-bottom: 10px;
-  border-radius: 5px;
-  border: 1px solid var(--muted);
+  margin-bottom: 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
   display: flex;
   align-items: center;
-  background-color: var(--input-bg);
-  min-height: 35px;
-  color: var(--text);
+  gap: 2px;
+  padding: 0 8px 0 10px;
+  background-color: var(--surface);
+  min-height: var(--control-h);
+  box-sizing: border-box;
+  color: var(--text-2);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+#song-searchbox-container:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 #song-searchbox {
   border: none;
   background-color: transparent;
-  font-size: medium;
-  padding: 5px 5px 5px 10px;
+  font-size: 14px;
+  padding: 6px;
   flex-grow: 1;
   min-width: 0;
   height: 100%;
@@ -175,9 +185,8 @@ function toEntry(song: SongSummary): SetEntry {
   outline: none;
 }
 
-#song-searchbox-container .icon {
-  padding: 5px 10px;
-  opacity: 0.5;
+#song-searchbox::placeholder {
+  color: var(--text-2);
 }
 
 /* Hide the browser's own clear button (Chromium only); .search-clear replaces it everywhere. */
@@ -187,13 +196,12 @@ function toEntry(song: SongSummary): SetEntry {
   display: none;
 }
 
-/* Same grey as the search icon: text colour at half opacity. */
 .search-clear {
   background: none;
   border: none;
-  padding: 5px 0 5px 6px;
+  border-radius: 6px;
+  padding: 4px;
   color: inherit;
-  opacity: 0.5;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -201,45 +209,47 @@ function toEntry(song: SongSummary): SetEntry {
 }
 
 .search-clear:hover {
-  opacity: 0.8;
+  background: var(--hover-bg);
+  color: var(--text);
 }
 
-/* The button carries the opacity; don't apply the search icon's padding/opacity a second time. */
-#song-searchbox-container .search-clear .icon {
-  padding: 0;
-  opacity: 1;
+.search-hint {
+  flex-shrink: 0;
 }
 
 .empty-hint {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  color: var(--muted);
+  color: var(--text-2);
 }
 
 .song {
   display: flex;
   flex-direction: row;
   align-items: center;
-  min-height: 25px;
-  margin-bottom: 2px;
-  border-radius: 4px;
-  background-color: var(--item-bg);
-  border: 1px solid var(--item-border);
-  color: var(--item-text);
+  min-height: 36px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius);
+  color: var(--text);
   cursor: default;
   user-select: none;
-  transition: transform 0.1s;
+  flex-shrink: 0;
+  transition: background-color 0.1s;
 }
 
-.song:hover,
+.song:hover {
+  background-color: var(--row-hover);
+}
+
 .song.selected {
-  background-color: var(--hover);
-  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
 }
 
-#song-list .song:hover {
-  transform: translateX(5px);
+.song .song-title-container {
+  cursor: pointer;
 }
 
 .song-main {
@@ -247,46 +257,56 @@ function toEntry(song: SongSummary): SetEntry {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 3px 0 4px;
+  gap: 3px;
+  padding: 6px 0;
+  cursor: pointer;
 }
 
 .song-main .tag-chips {
-  padding-left: 8px;
+  padding-left: 2px;
 }
 
-#songs .heading-actions {
-  display: inline-flex;
-  align-items: center;
+.song.selected .tag-chip {
+  background: var(--surface);
+  font-weight: 500;
 }
 
-#songs h2 .list-mode {
-  opacity: 0.55;
-}
-
-#songs h2 .list-mode.active {
-  opacity: 1;
+#songs h2 .list-mode[aria-pressed='true'] {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .song .recent {
-  padding: 0 5px;
-  font-size: 7px;
-  color: #277aa7;
+  padding: 0 6px;
+  font-size: 6px;
+  color: var(--accent);
   display: inline-flex;
 }
 
 .song .add {
-  display: none;
+  visibility: hidden;
   background: none;
   border: none;
-  color: var(--dark-button);
-  padding: 2px 6px;
-  font-size: 14px;
+  border-radius: 6px;
+  color: var(--text-2);
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.song:hover .add {
-  display: inline-flex;
+.song .add:hover {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+.song:hover .add,
+.song .add:focus-visible {
+  visibility: visible;
 }
 
 .song.sortable-ghost {
@@ -299,16 +319,17 @@ function toEntry(song: SongSummary): SetEntry {
     min-width: 0;
   }
   .song {
-    min-height: 40px;
-    font-size: 1.05em;
+    min-height: 44px;
+    font-size: 15px;
   }
   .song .add {
-    display: inline-flex;
-    font-size: 18px;
-    padding: 8px 12px;
+    visibility: visible;
+    width: 40px;
+    height: 40px;
+    font-size: 17px;
   }
-  #song-list .song:hover {
-    transform: none;
+  .search-hint {
+    display: none;
   }
 }
 </style>

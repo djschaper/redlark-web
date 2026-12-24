@@ -127,24 +127,32 @@ function onBlur() {
 </template>
 
 <style>
+/* Looks like .text-input, with the chips inside it. */
 .tag-input {
   position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  min-height: 34px;
-  padding: 3px 6px;
-  border: 1px solid var(--item-border);
-  border-radius: 4px;
-  background: var(--input-bg);
+  min-height: var(--control-h);
+  padding: 4px 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
   cursor: text;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+
+.tag-input:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .tag-input .tag-chip.editable {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   font-size: 13px;
 }
 
@@ -156,6 +164,11 @@ function onBlur() {
   color: inherit;
   cursor: pointer;
   font-size: 10px;
+  opacity: 0.75;
+}
+
+.tag-input .tag-chip button:hover {
+  opacity: 1;
 }
 
 .tag-text {
@@ -166,46 +179,53 @@ function onBlur() {
   background: transparent;
   color: var(--text);
   font: inherit;
-  padding: 4px 2px;
+  font-size: 14px;
+  padding: 2px;
+}
+
+.tag-text::placeholder {
+  color: var(--text-2);
 }
 
 .tag-suggestions {
   position: absolute;
   z-index: 20;
-  top: 100%;
+  top: calc(100% + 4px);
   left: 0;
   right: 0;
-  margin: 2px 0 0;
-  padding: 4px 0;
+  margin: 0;
+  padding: 4px;
   list-style: none;
   max-height: 260px;
   overflow: auto;
-  background: var(--panel-bg);
+  background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--item-border);
-  border-radius: 4px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
 }
 
 .tag-suggestions li {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 10px;
+  padding: 6px 10px;
+  border-radius: calc(var(--radius) - 2px);
+  font-size: 14px;
   cursor: pointer;
 }
 
 .tag-suggestions li.active,
 .tag-suggestions li:hover {
-  background: var(--accent);
-  color: white;
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .tag-suggestions small {
-  opacity: 0.7;
+  color: var(--text-2);
 }
 
 .tag-suggestions .new-tag {
-  font-style: italic;
+  color: var(--text-2);
 }
 </style>

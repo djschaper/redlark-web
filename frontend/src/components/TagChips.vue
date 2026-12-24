@@ -16,6 +16,7 @@ const emit = defineEmits<{ pick: [tag: string] }>()
 </template>
 
 <style>
+/* Same look as the shared .chip: soft accent pill. */
 .tag-chips {
   display: flex;
   flex-wrap: wrap;
@@ -28,14 +29,15 @@ const emit = defineEmits<{ pick: [tag: string] }>()
 .tag-chip {
   display: inline-block;
   max-width: 100%;
-  padding: 1px 8px;
-  border: 1px solid var(--accent);
+  padding: 2px 8px;
+  border: none;
   border-radius: 999px;
-  background: transparent;
-  color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
   font: inherit;
   font-size: 12px;
-  line-height: 1.5;
+  font-weight: 500;
+  line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -45,9 +47,13 @@ button.tag-chip {
   cursor: pointer;
 }
 
-button.tag-chip:hover,
-button.tag-chip:focus-visible {
+button.tag-chip:hover {
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
+}
+
+button.tag-chip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 </style>
