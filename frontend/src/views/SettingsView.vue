@@ -1,40 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { api, type LocalSettings, type SyncPreview } from '../lib/api'
 import type { LibraryInfo } from '../lib/types'
 import { desktop } from '../lib/desktop'
-import { installDialogOpen, installed } from '../lib/install'
-import { formatBytes } from '../lib/offline'
 import { useAppStore } from '../stores/app'
-import { useOfflineStore } from '../stores/offline'
 
 const app = useAppStore()
-const offline = useOfflineStore()
 
-// What's kept on this device for offline use (the hosted app only).
-const savedAt = computed(() => (offline.saved ? new Date(offline.saved.at).toLocaleString() : ''))
-const storageText = computed(() =>
-  offline.storage && offline.storage.usage ? `Using ${formatBytes(offline.storage.usage)} on this device` : '',
-)
-// Each library this account can open, with what this device has saved of it.
-const savedFor = (id: string) => offline.saved?.libraries.find((l) => l.id === id)
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
-function savedText(id: string): string {
-  const s = savedFor(id)
-  if (!offline.keepsLibrary(id)) return 'Not kept on this device'
-  if (!s) return offline.saving ? 'Saving…' : 'Not saved yet'
-  const parts = [plural(s.songs, 'song'), plural(s.sets, 'set')]
-  if (s.files) parts.push(plural(s.files, 'file'))
-  return parts.join(' · ')
-}
-
-const openInstall = () => (installDialogOpen.value = true)
-
-async function clearOffline() {
-  if (!confirm('Remove the sets, songs and files saved on this device? Redlark saves them again next time it has signal.')) return
-  await offline.clear()
-  app.notify('Removed from this device')
-}
 const settings = ref<LocalSettings | null>(null)
 
 // New local library form
@@ -55,7 +27,6 @@ const resolutions = ref<Record<string, string>>({})
 
 const isDesktop = ref(false)
 onMounted(async () => {
-  offline.loadStorage()
   await load()
   isDesktop.value = !!(await desktop())
 })
@@ -206,45 +177,10 @@ async function openWebsite() {
       </div>
       <div class="row"><button class="btn" @click="savePrefs">Save</button></div>
 
-      <template v-if="!app.isLocal && offline.supported">
-        <h3 id="offline-settings">Offline</h3>
-        <p class="muted offline-intro">
-          Redlark keeps each library below on this device, with every song, set and sheet music PDF, so they
-          open with no signal. Turn off a library you don't need on this device to save space.
-          <template v-if="!installed">
-            <a href="#" @click.prevent="openInstall">Install the app</a> to open them from your home screen.
-          </template>
-        </p>
-        <ul v-if="app.libraries.length" class="offline-sets">
-          <li v-for="lib in app.libraries" :key="lib.id">
-            <label class="offline-library">
-              <input
-                type="checkbox"
-                :checked="offline.keepsLibrary(lib.id)"
-                :aria-label="`Keep ${lib.name} on this device`"
-                @change="offline.setKeepsLibrary(lib.id, ($event.target as HTMLInputElement).checked)"
-              />
-              <span class="offline-set-name">{{ lib.name }}</span>
-            </label>
-            <span class="muted">{{ savedText(lib.id) }}</span>
-          </li>
-        </ul>
-        <label class="row keep-recordings">
-          <input type="checkbox" :checked="offline.keepRecordings" @change="offline.setKeepRecordings(($event.target as HTMLInputElement).checked)" />
-          Also keep recordings (audio files can be large)
-        </label>
-        <div class="row">
-          <button class="btn secondary small" :disabled="offline.saving || !offline.online" @click="offline.refresh(true)">
-            <span v-if="offline.saving" class="mini-loader"></span> {{ offline.saving ? 'Saving…' : 'Save now' }}
-          </button>
-          <button class="btn secondary small" :disabled="offline.saving || !offline.saved" @click="clearOffline">Remove from this device</button>
-        </div>
-        <small class="muted">
-          <template v-if="savedAt">Last saved {{ savedAt }}. </template>
-          {{ storageText }}
-        </small>
-        <p v-if="offline.lastError" class="error-text"><small>{{ offline.lastError }}</small></p>
-      </template>
+      <p v-if="!app.isLocal" class="muted">
+        Libraries, what this device keeps for use offline, and which library opens first are on the
+        <RouterLink to="/libraries">Libraries</RouterLink> page.
+      </p>
 
       <template v-if="app.isLocal && settings">
         <h3>Libraries on this computer</h3>
@@ -367,41 +303,6 @@ async function openWebsite() {
   font-size: 16px;
   font-weight: 600;
   margin: 0 0 8px;
-}
-
-.offline-intro {
-  margin: 0 0 10px;
-  line-height: 1.45;
-}
-.offline-sets {
-  list-style: none;
-  margin: 0 0 12px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.offline-sets li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-}
-.offline-sets li + li {
-  border-top: 1px solid var(--border);
-}
-.offline-set-name {
-  flex: 1;
-  font-weight: 500;
-}
-.offline-library {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-}
-.keep-recordings {
-  margin-bottom: 10px;
 }
 
 @media (max-width: 700px) {

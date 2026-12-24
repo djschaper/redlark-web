@@ -241,12 +241,20 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
         ph.locator(".install-dialog").wait_for()
         snap(ph, "offline-phone-install-steps.png", "Install steps on an iPhone (Share, then Add to Home Screen)")
         ph.get_by_role("button", name="Close").click()
+        ph.goto(f"{base}/libraries")
+        ph.get_by_text("On this device:").first.wait_for()
+        snap(ph, "offline-phone-libraries.png", "Libraries page on a phone", full=True)
 
         dk = desktop.new_page()
         sign_in_and_save(dk)
-        dk.goto(f"{base}/settings")
-        dk.locator(".offline-sets li").first.wait_for()
-        snap(dk, "offline-desktop-settings.png", "Settings: what's saved on this device (computer)", full=True)
+        dk.goto(f"{base}/libraries")
+        dk.get_by_text("On this device:").first.wait_for()
+        snap(
+            dk,
+            "offline-desktop-libraries.png",
+            "Libraries page: rename, what this device keeps, and what's saved",
+            full=True,
+        )
 
         # Offline: the server is gone, and the phone has no signal either.
         stop_server()

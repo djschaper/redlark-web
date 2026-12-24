@@ -31,7 +31,8 @@ listed so you can choose which version to keep. Deletions are not synced.
 - **Installable app with offline sets** (the website): add Redlark to a phone's home screen (or
   install it from Chrome / Edge) and it opens in its own window. It keeps whole libraries on the
   device (every song, set and sheet music PDF, and recordings too if turned on in Settings), so
-  they open with no signal. Each library can be turned off per device in Settings. Changes still need a connection. See
+  they open with no signal. The **Libraries** page (menu → Libraries) sets, per device, what to keep
+  of each library, and which library opens first; owners and admins rename libraries there. Changes still need a connection. See
   [Offline use](#offline-use-the-website).
 
 ## Layout
@@ -110,8 +111,8 @@ desktop app removes any it finds) and never in `npm run dev`.
   minutes) the page downloads `GET /api/libraries/{id}/offline` for each library kept on this
   device: every song and set, in one request with an ETag so an unchanged library costs a 304
   (`?sets=N` limits it to the N newest sets). It keeps each song and set at its own address, plus
-  every song's PDFs, and recordings when Settings says so. Settings → Offline has a switch per
-  library (on by default, stored on the device) and removes a library's copies when turned off.
+  every song's PDFs. The Libraries page sets each library to **Off**, **Songs and sheet music**
+  (the default) or **Also recordings**, stored on the device; Off removes that library's copies.
 - **Changes** always go to the server; with no connection they fail with a plain message.
 - Logging out, or signing in as someone else, removes everything saved on the device.
 

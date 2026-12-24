@@ -21,6 +21,7 @@ on:
       - backend/redlark/api/library.py
       - frontend/src/stores/offline.ts
       - frontend/src/components/InstallDialog.vue
+      - frontend/src/views/LibrariesView.vue
       - backend/redlark/app.py
       - backend/scripts/offline_screenshots.py
       - .github/workflows/offline-screenshots.yml

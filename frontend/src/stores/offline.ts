@@ -23,10 +23,14 @@ import { useAppStore } from './app'
 
 const LS_USER = 'redlark.offline.user'
 const LS_SAVED = 'redlark.offline.saved'
-const LS_RECORDINGS = 'redlark.offline.recordings'
 const LS_LIBRARIES = 'redlark.offline.libraries'
-// Which libraries this device keeps offline (library id -> on/off). Libraries not listed are kept.
-const LS_CHOICES = 'redlark.offline.choices'
+// What this device keeps of each library (library id -> mode). Libraries not listed get the default.
+const LS_MODES = 'redlark.offline.modes'
+
+/** What a device keeps of a library: nothing, songs and sets with sheet music, or recordings too. */
+export type OfflineMode = 'off' | 'sheets' | 'all'
+const OFFLINE_MODES: OfflineMode[] = ['off', 'sheets', 'all']
+export const DEFAULT_OFFLINE_MODE: OfflineMode = 'sheets'
 // Saving again when the app is opened or comes back online, at most this often.
 const REFRESH_EVERY_MS = 10 * 60 * 1000
 
@@ -133,7 +137,7 @@ function write(key: string, value: string | null): void {
 /**
  * Keeps whole libraries (every song, set and sheet music PDF) on this device, so the installed app
  * can show them with no connection, and tracks whether the app is showing saved copies right now.
- * Each library can be turned off on a device, for large libraries on a phone short of space.
+ * Each library can be set, per device, to keep nothing, songs and sheet music, or recordings too.
  */
 export const useOfflineStore = defineStore('offline', () => {
   const supported = offlineSupported
@@ -143,8 +147,7 @@ export const useOfflineStore = defineStore('offline', () => {
   const saving = ref(false)
   const stored = readJson<SavedState>(LS_SAVED)
   const saved = ref<SavedState | null>(stored && Array.isArray(stored.libraries) ? stored : null)
-  const keepRecordings = ref(readJson<boolean>(LS_RECORDINGS) === true)
-  const choices = ref<Record<string, boolean>>(readJson<Record<string, boolean>>(LS_CHOICES) ?? {})
+  const modes = ref<Record<string, OfflineMode>>(readJson<Record<string, OfflineMode>>(LS_MODES) ?? {})
   const storage = ref<StorageUse | null>(null)
   const lastError = ref('')
   let lastRun = 0
@@ -152,14 +155,15 @@ export const useOfflineStore = defineStore('offline', () => {
 
   const showingSaved = computed(() => !online.value || fromDevice.value)
 
-  /** Whether this device keeps a library offline (on unless turned off). */
-  function keepsLibrary(id: string): boolean {
-    return choices.value[id] !== false
+  /** What this device keeps of a library. */
+  function libraryMode(id: string): OfflineMode {
+    const m = modes.value[id]
+    return m && OFFLINE_MODES.includes(m) ? m : DEFAULT_OFFLINE_MODE
   }
 
-  function setKeepsLibrary(id: string, v: boolean) {
-    choices.value = { ...choices.value, [id]: v }
-    write(LS_CHOICES, JSON.stringify(choices.value))
+  function setLibraryMode(id: string, mode: OfflineMode) {
+    modes.value = { ...modes.value, [id]: mode }
+    write(LS_MODES, JSON.stringify(modes.value))
     refresh(true)
   }
 
@@ -217,7 +221,8 @@ export const useOfflineStore = defineStore('offline', () => {
       const libInfo = readJson<Record<string, LibrarySaved>>(LS_LIBRARIES) ?? {}
       let failed = 0
       for (const lib of libraries) {
-        if (!keepsLibrary(lib.id)) {
+        const mode = libraryMode(lib.id)
+        if (mode === 'off') {
           await forgetLibrary(reads, lib.id)
           delete libInfo[lib.id]
           continue
@@ -230,7 +235,7 @@ export const useOfflineStore = defineStore('offline', () => {
         ])
         const info = await saveLibrary(reads, lib, libInfo[lib.id])
         libInfo[lib.id] = info
-        const files = [...info.pdfs, ...(keepRecordings.value ? info.recordings : [])]
+        const files = [...info.pdfs, ...(mode === 'all' ? info.recordings : [])]
         files.forEach((u) => wantedFiles.add(u))
         saves.push({ id: lib.id, name: lib.name, songs: info.songs, sets: info.sets, files: files.length })
       }
@@ -255,12 +260,6 @@ export const useOfflineStore = defineStore('offline', () => {
     }
   }
 
-  function setKeepRecordings(v: boolean) {
-    keepRecordings.value = v
-    write(LS_RECORDINGS, JSON.stringify(v))
-    refresh(true)
-  }
-
   async function clear() {
     await clearOfflineData()
     saved.value = null
@@ -276,7 +275,7 @@ export const useOfflineStore = defineStore('offline', () => {
   }
 
   return {
-    supported, online, fromDevice, saving, saved, keepRecordings, storage, lastError, showingSaved,
-    keepsLibrary, setKeepsLibrary, start, refresh, setKeepRecordings, clear, loadStorage,
+    supported, online, fromDevice, saving, saved, storage, lastError, showingSaved,
+    libraryMode, setLibraryMode, start, refresh, clear, loadStorage,
   }
 })
