@@ -24,3 +24,4 @@ backend/dist/
 deploy/lightsail/.env
 deploy/lightsail/backups/
 deploy/lightsail/backup.log
+deploy/lightsail/update.log

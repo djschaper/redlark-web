@@ -13,6 +13,7 @@ Files in this folder:
 | `.env.example` | Settings to copy into `.env` on the server |
 | `setup-server.sh` | One-time server setup: updates, Docker, swap |
 | `backup.sh` | Nightly SQLite backup to S3 |
+| `update.sh` | Pulls the newest image and restarts the app when it changed (run by cron) |
 
 The image is built by `.github/workflows/publish-image.yml` on every push to `v2` and published at
 `ghcr.io/djschaper/redlark-web`.
@@ -139,12 +140,27 @@ In **Billing and Cost Management**, **Budgets**, create a monthly cost budget of
 
 ## Updating
 
-Every push to `v2` publishes a new image. On the server:
+Every push to `v2` publishes a new image (the **Publish image** workflow, a few minutes). To have
+the server pick it up by itself, run `update.sh` every 5 minutes. It pulls the repo and the newest
+image, restarts the app only when the image changed, and removes the old image.
 
 ```bash
-cd ~/redlark-web && git pull
-cd deploy/lightsail && docker compose pull && docker compose up -d
+chmod +x ~/redlark-web/deploy/lightsail/update.sh   # once, if git didn't keep it executable
+crontab -e
 ```
+
+and add this line under the backup one:
+
+```
+*/5 * * * * $HOME/redlark-web/deploy/lightsail/update.sh >> $HOME/redlark-web/deploy/lightsail/update.log 2>&1
+```
+
+`update.log` gets a line only when the app updates or a step fails. So a push shows up on the
+site about 5 to 15 minutes later: the image build, then the next check.
+
+To update by hand instead: `~/redlark-web/deploy/lightsail/update.sh`.
+
+To stop auto-updates, remove that line with `crontab -e`.
 
 ## Custom domain later
 
