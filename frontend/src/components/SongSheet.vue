@@ -16,8 +16,10 @@ const props = withDefaults(
     fitWidth?: number
     /** Shrink or grow the text so the whole song shows at once in the parent's box (no scrolling). */
     fit?: boolean
+    /** Chords in the highlight colour, --sheet-chord (the theme blue unless the page sets it). */
+    highlightChords?: boolean
   }>(),
-  { targetKey: '', mode: 'chords', columns: true, maxColumns: 4, fitWidth: 0, fit: false },
+  { targetKey: '', mode: 'chords', columns: true, maxColumns: 4, fitWidth: 0, fit: false, highlightChords: false },
 )
 
 const key = computed(() => props.targetKey || props.song.key)
@@ -159,7 +161,7 @@ function hasChords(line: { segments: Segment[] }): boolean {
   <article
     ref="root"
     class="song-sheet"
-    :class="{ lyrics: mode === 'lyrics', columns: !fit && columns && cols > 1, measuring, fit }"
+    :class="{ lyrics: mode === 'lyrics', columns: !fit && columns && cols > 1, measuring, fit, 'highlight-chords': highlightChords }"
     :style="[{ '--cols': cols }, fitStyle]"
   >
     <header class="song-details">
@@ -297,6 +299,11 @@ function hasChords(line: { segments: Segment[] }): boolean {
 
 .chord {
   font-weight: bold;
+}
+
+/* Settings > Chord color. The app's accent follows light and dark; exported pages set --sheet-chord. */
+.song-sheet.highlight-chords .chord {
+  color: var(--sheet-chord, var(--accent, #1f78a8));
 }
 
 /* Keep chords that have no lyric under them on the chord row. */

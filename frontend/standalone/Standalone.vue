@@ -65,6 +65,7 @@ onMounted(async () => {
       <SongSheet :song="song" :target-key="keys[i]" :mode="mode"
         :max-columns="data.print ? 2 : 4"
         :fit-width="data.print ? PRINT_WIDTH : 0"
+        :highlight-chords="!!data.highlight_chords"
       />
     </div>
   </div>
@@ -79,12 +80,14 @@ body {
 .standalone {
   --sheet-bg: white;
   --sheet-fg: black;
+  --sheet-chord: #1f78a8; /* Redlark blue, when chords are highlighted */
   min-height: 100vh;
   background: var(--sheet-bg);
 }
 .standalone.dark {
   --sheet-bg: #1f1f1f;
   --sheet-fg: #efefef;
+  --sheet-chord: #4aaee6;
   /* Song toolbar colours (see SongToolbar.vue) */
   --surface: #161d26;
   --bg: #0e131a;
@@ -118,6 +121,7 @@ body {
   .standalone {
     --sheet-bg: white !important;
     --sheet-fg: black !important;
+    --sheet-chord: #1f78a8 !important;
   }
   .song-wrapper {
     break-after: page;

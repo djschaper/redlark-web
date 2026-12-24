@@ -17,6 +17,7 @@ import type {
   Theme,
   ViewMode,
 } from './types'
+import { highlightChords } from './chordColor'
 import { FROM_DEVICE_HEADER, SOURCE_EVENT } from './offline'
 
 /** Shown when a request can't reach the server at all (no signal, or the server is down). */
@@ -99,6 +100,8 @@ export interface ExportRequest {
   combine?: boolean
   numbered?: boolean
   print_layout?: boolean
+  /** PDF/HTML: chords in the highlight colour. Defaults to this device's Chord color setting. */
+  highlight_chords?: boolean
 }
 
 export interface DownloadedFile {
@@ -201,10 +204,12 @@ export const api = {
   exportSong: (libId: string, songId: string, format: ExportFormat, key: string, mode: ViewMode) =>
     download(
       'GET',
-      `${lib(libId)}/songs/${enc(songId)}/export?format=${format}&key=${enc(key)}&mode=${mode}`,
+      `${lib(libId)}/songs/${enc(songId)}/export?format=${format}&key=${enc(key)}&mode=${mode}&highlight_chords=${highlightChords()}`,
     ),
-  export: (libId: string, req: ExportRequest) => download('POST', `${lib(libId)}/export`, req),
-  exportText: async (libId: string, req: ExportRequest) => (await download('POST', `${lib(libId)}/export`, req)).blob.text(),
+  export: (libId: string, req: ExportRequest) =>
+    download('POST', `${lib(libId)}/export`, { highlight_chords: highlightChords(), ...req }),
+  exportText: async (libId: string, req: ExportRequest) =>
+    (await download('POST', `${lib(libId)}/export`, { highlight_chords: highlightChords(), ...req })).blob.text(),
 
   importFiles: (libId: string, files: File[], commit: boolean, decisions: Record<string, string> = {}) => {
     const form = new FormData()

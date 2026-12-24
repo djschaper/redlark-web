@@ -170,6 +170,8 @@ export interface StandaloneData {
   mode: ViewMode
   print: boolean
   dark: boolean
+  /** Chords in the highlight colour (missing in documents exported before this setting). */
+  highlight_chords?: boolean
 }
 
 /** Light/dark setting. 'system' follows the device. */

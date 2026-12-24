@@ -95,6 +95,14 @@ SONG_VIEW = (
     "frontend/src/lib/fit.ts",
     "frontend/src/stores/preview.ts",
 )
+# Chord color (Settings): the song in dark mode and with plain chords, and a printed page.
+CHORD_COLOR = (
+    "frontend/src/lib/chordColor.ts",
+    "frontend/src/components/SongSheet.vue",
+    "frontend/standalone/",
+    "backend/redlark/render/html_export.py",
+)
+SETTINGS_PAGE = ("frontend/src/views/SettingsView.vue",)
 TEAMS_PAGE = ("frontend/src/views/OrgView.vue",)
 LIBRARY_PAGE = ("frontend/src/views/LibraryView.vue",)
 REPORTS_PAGE = (
@@ -221,7 +229,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
     from playwright.sync_api import Locator, sync_playwright
 
     shots: list[tuple[str, str]] = []
-    if not any(want(s) for s in (SET_VIEW, SONG_VIEW, TEAMS_PAGE, LIBRARY_PAGE, REPORTS_PAGE)):
+    screens = (SET_VIEW, SONG_VIEW, CHORD_COLOR, SETTINGS_PAGE, TEAMS_PAGE, LIBRARY_PAGE, REPORTS_PAGE)
+    if not any(want(s) for s in screens):
         return shots
 
     def snap(target, name: str, caption: str, full: bool = False) -> None:
@@ -269,6 +278,12 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 swipe_through_set(ctx, page, base, label, snap)
             if want(SONG_VIEW):
                 song_layouts(page, base, label, mobile, snap)
+            if not mobile and want(CHORD_COLOR):
+                chord_colors(page, base, label, snap)
+            if not mobile and want(SETTINGS_PAGE):
+                page.goto(f"{base}/settings")
+                page.get_by_text("Chord color").wait_for()
+                snap(page.locator(".panel").first, f"{label}-settings.png", "Settings page (desktop)")
 
             if want(TEAMS_PAGE):
                 page.goto(f"{base}/org")
@@ -314,6 +329,40 @@ def song_layouts(page, base: str, label: str, mobile: bool, snap) -> None:
     if not mobile:
         page.locator(".song-toolbar").get_by_role("button", name="Lyrics", exact=True).click()
         snap(target, f"{label}-song-fit-lyrics.png", "Fit in the Lyrics view (desktop)")
+
+
+def open_first_song(page, base: str) -> None:
+    page.goto(f"{base}/sets")
+    page.locator("#set-list li.set", has_text=SET_NAME).click()
+    page.locator("#set-song-list li.song").first.locator(".song-title-container").click()
+    page.locator("#preview-window .song-sheet").wait_for()
+
+
+def chord_colors(page, base: str, label: str, snap) -> None:
+    """Chords in the theme blue in dark mode, chords in the lyrics' colour, and a printed page."""
+    target = page.locator("#preview")
+    page.evaluate("localStorage.setItem('redlark.layout', 'standard'); localStorage.setItem('redlark.view', 'chords')")
+    page.evaluate("localStorage.setItem('redlark.theme', 'dark')")
+    open_first_song(page, base)
+    snap(target, f"{label}-song-dark.png", "Song preview in dark mode, chords in blue (desktop)")
+    page.evaluate("localStorage.setItem('redlark.theme', 'light'); localStorage.setItem('redlark.chordColor', 'plain')")
+    open_first_song(page, base)
+    snap(target, f"{label}-song-plain-chords.png", "Chord color set to Same as lyrics (desktop)")
+    page.evaluate("localStorage.removeItem('redlark.chordColor')")
+
+    # What Print and PDF use: the set's print document, rendered for paper.
+    lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
+    sets = page.request.get(f"{base}/api/libraries/{lib_id}/sets").json()
+    set_id = next(s["id"] for s in sets if s["name"] == SET_NAME)
+    body = {"format": "html", "set_id": set_id, "print_layout": True, "highlight_chords": True}
+    doc = page.request.post(f"{base}/api/libraries/{lib_id}/export", data=body).text()
+    printed = page.context.new_page()
+    printed.set_viewport_size({"width": 816, "height": 1056})  # Letter at 96 px per inch
+    printed.emulate_media(media="print")
+    printed.set_content(doc, wait_until="load")
+    printed.wait_for_function("window.__REDLARK_READY__ === true")
+    snap(printed, f"{label}-print-chords.png", "Printed page and PDF, chords in blue (first page)")
+    printed.close()
 
 
 def swipe_through_set(ctx, page, base: str, label: str, snap) -> None:
