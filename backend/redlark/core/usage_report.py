@@ -1,4 +1,4 @@
-"""Song usage report for CCLI: which songs were used in the sets within a date range.
+"""Song usage report: which songs were used in the sets within a date range (for reporting to CCLI).
 
 CCLI takes reports typed into its reporting site song by song (auto-reporting is only open to
 its paid partners), so this builds a list to work from: one row per song with its CCLI number,
@@ -44,7 +44,7 @@ class ReportSet:
 
 
 @dataclass
-class CcliReport:
+class UsageReport:
     start: str
     end: str
     songs: list[ReportSong] = field(default_factory=list)  # with a CCLI number first, then by title
@@ -63,10 +63,10 @@ class CcliReport:
         return d
 
 
-def build_report(store: LibraryStore, start: date, end: date) -> CcliReport:
+def build_report(store: LibraryStore, start: date, end: date) -> UsageReport:
     if end < start:
         raise ValueError("The end date is before the start date")
-    report = CcliReport(start=start.isoformat(), end=end.isoformat())
+    report = UsageReport(start=start.isoformat(), end=end.isoformat())
 
     dated: list[tuple[date, str, str]] = []
     for summary in store.list_sets():
@@ -129,7 +129,7 @@ def _song_entry(store: LibraryStore, song_id: str, name: str, cache: dict[str, R
 CSV_COLUMNS = ["CCLI Song Number", "Title", "Author", "Copyright", "Sets", "Digital", "Dates Used"]
 
 
-def report_csv(report: CcliReport) -> str:
+def report_csv(report: UsageReport) -> str:
     """One row per song. Digital (lyrics on screen) is assumed for every set the song was in."""
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\r\n")
@@ -145,10 +145,10 @@ def _fmt(iso: str) -> str:
     return f"{d:%b} {d.day}, {d.year}"
 
 
-def report_html(report: CcliReport, library_name: str = "") -> str:
+def report_html(report: UsageReport, library_name: str = "") -> str:
     """A self-contained page to print or save as PDF."""
     e = html.escape
-    title = f"CCLI song report: {_fmt(report.start)} to {_fmt(report.end)}"
+    title = f"Song usage: {_fmt(report.start)} to {_fmt(report.end)}"
     parts = [
         "<!DOCTYPE html><html><head><meta charset='utf-8'>",
         f"<title>{e(title)}</title>",

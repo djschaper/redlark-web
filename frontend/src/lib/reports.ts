@@ -1,7 +1,7 @@
-// CCLI song usage report for a date range (backend: redlark/api/reports.py).
+// Song usage report for a date range (backend: redlark/api/reports.py).
 import { ApiError, type DownloadedFile } from './api'
 
-export interface CcliReportSong {
+export interface UsageSong {
   title: string
   ccli: string
   author: string
@@ -12,18 +12,18 @@ export interface CcliReportSong {
   dates: string[]
 }
 
-export interface CcliReportSet {
+export interface UsageSet {
   id: string
   name: string
   date: string
   songs: string[]
 }
 
-export interface CcliReport {
+export interface UsageReport {
   start: string
   end: string
-  songs: CcliReportSong[]
-  sets: CcliReportSet[]
+  songs: UsageSong[]
+  sets: UsageSet[]
   undated_sets: string[]
   missing_numbers: number
 }
@@ -31,7 +31,7 @@ export interface CcliReport {
 function reportUrl(libId: string, start: string, end: string, format: 'json' | 'csv' | 'html', name = ''): string {
   const params = new URLSearchParams({ start, end, format })
   if (name) params.set('name', name)
-  return `/api/libraries/${encodeURIComponent(libId)}/reports/ccli?${params}`
+  return `/api/libraries/${encodeURIComponent(libId)}/reports/usage?${params}`
 }
 
 async function get(url: string): Promise<Response> {
@@ -50,13 +50,13 @@ async function get(url: string): Promise<Response> {
 }
 
 export const reports = {
-  ccli: async (libId: string, start: string, end: string): Promise<CcliReport> =>
+  usage: async (libId: string, start: string, end: string): Promise<UsageReport> =>
     (await get(reportUrl(libId, start, end, 'json'))).json(),
-  ccliCsv: async (libId: string, start: string, end: string): Promise<DownloadedFile> => ({
+  usageCsv: async (libId: string, start: string, end: string): Promise<DownloadedFile> => ({
     blob: await (await get(reportUrl(libId, start, end, 'csv'))).blob(),
-    filename: `CCLI report ${start} to ${end}.csv`,
+    filename: `Song usage ${start} to ${end}.csv`,
   }),
-  ccliHtml: async (libId: string, start: string, end: string, name: string): Promise<string> =>
+  usageHtml: async (libId: string, start: string, end: string, name: string): Promise<string> =>
     (await get(reportUrl(libId, start, end, 'html', name))).text(),
 }
 

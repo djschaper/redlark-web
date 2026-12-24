@@ -1,4 +1,4 @@
-"""Reports within one library: the CCLI song usage report for a date range."""
+"""Reports within one library: song usage for a date range."""
 
 from __future__ import annotations
 
@@ -9,14 +9,14 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
 
-from ..core.ccli_report import build_report, report_csv, report_html
+from ..core.usage_report import build_report, report_csv, report_html
 from .deps import LibraryAccess, library_access
 
 router = APIRouter(prefix="/api/libraries/{library_id}/reports", tags=["reports"])
 
 
-@router.get("/ccli")
-def ccli_report(
+@router.get("/usage")
+def song_usage(
     start: date,
     end: date,
     format: Literal["json", "csv", "html"] = "json",
@@ -28,7 +28,7 @@ def ccli_report(
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     if format == "csv":
-        filename = f"CCLI report {report.start} to {report.end}.csv"
+        filename = f"Song usage {report.start} to {report.end}.csv"
         return Response(
             report_csv(report),
             media_type="text/csv; charset=utf-8",

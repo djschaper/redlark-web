@@ -57,7 +57,7 @@ MEMBERS = [
     ("riley@example.org", "Riley Chen", "viewer"),
 ]
 GUESTS = ["Guest drummer", "Morgan (sound)"]
-# Made-up CCLI numbers for the CCLI report picture; the last two songs are left without one.
+# Made-up CCLI numbers for the song usage report picture; the last two songs are left without one.
 SAMPLE_CCLI = ["1000001", "1000002", "1000003"]
 REPORT_RANGE = ("2026-12-01", "2027-01-31")
 
@@ -212,19 +212,16 @@ def capture(base: str, out: Path) -> list[tuple[str, str]]:
                 page.goto(f"{base}/library")
                 snap(page, f"{label}-library.png", "Library page: who can use this library (desktop)", full=True)
 
-            # CCLI report on the Library page.
-            page.goto(f"{base}/library")
-            report = page.locator("section.ccli-report")
+            # Song usage report on the Reports page.
+            page.goto(f"{base}/reports")
+            report = page.locator("section.usage-report")
             report.locator("input[type=date]").nth(0).fill(REPORT_RANGE[0])
             report.locator("input[type=date]").nth(1).fill(REPORT_RANGE[1])
             report.get_by_role("button", name="Show report").click()
-            report.locator("table.ccli-songs").wait_for()
+            report.locator("table.usage-songs").wait_for()
             for summary in report.locator("details summary").all():
                 summary.click()
-            report.scroll_into_view_if_needed()
-            page.wait_for_load_state("networkidle")
-            report.screenshot(path=str(out / f"{label}-ccli-report.png"))
-            shots.append((f"{label}-ccli-report.png", f"CCLI report for Dec 1 to Jan 31 on the Library page ({label})"))
+            snap(page, f"{label}-reports.png", f"Reports page: song usage for Dec 1 to Jan 31 ({label})", full=True)
             ctx.close()
         browser.close()
     return shots

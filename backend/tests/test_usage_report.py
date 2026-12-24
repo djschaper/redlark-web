@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from redlark.app import create_app
 from redlark.config import Settings
-from redlark.core.ccli_report import CSV_COLUMNS, build_report, report_csv, report_html
+from redlark.core.usage_report import CSV_COLUMNS, build_report, report_csv, report_html
 from redlark.storage.folder import FolderStore
 
 REASONS = "10,000 Reasons (Bless The Lord)"
@@ -58,7 +58,7 @@ def server(tmp_path):
 
 def test_report_counts_songs_per_set_within_the_range(server):
     c, lib = server
-    r = c.get(f"/api/libraries/{lib}/reports/ccli", params={"start": "2026-07-01", "end": "2026-12-31"})
+    r = c.get(f"/api/libraries/{lib}/reports/usage", params={"start": "2026-07-01", "end": "2026-12-31"})
     assert r.status_code == 200
     data = r.json()
     assert (data["start"], data["end"]) == ("2026-07-01", "2026-12-31")
@@ -86,7 +86,7 @@ def test_report_counts_songs_per_set_within_the_range(server):
 
 def test_range_is_inclusive_and_checked(server):
     c, lib = server
-    url = f"/api/libraries/{lib}/reports/ccli"
+    url = f"/api/libraries/{lib}/reports/usage"
     data = c.get(url, params={"start": "2026-08-02", "end": "2026-08-02"}).json()
     assert [s["name"] for s in data["sets"]] == ["2026-08-02"]
     assert c.get(url, params={"start": "2026-09-01", "end": "2026-08-01"}).status_code == 400
@@ -98,10 +98,10 @@ def test_range_is_inclusive_and_checked(server):
 def test_csv_download(server):
     c, lib = server
     r = c.get(
-        f"/api/libraries/{lib}/reports/ccli", params={"start": "2026-07-01", "end": "2026-12-31", "format": "csv"}
+        f"/api/libraries/{lib}/reports/usage", params={"start": "2026-07-01", "end": "2026-12-31", "format": "csv"}
     )
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
-    assert "filename*=UTF-8''CCLI%20report%202026-07-01%20to%202026-12-31.csv" in r.headers["content-disposition"]
+    assert "filename*=UTF-8''Song%20usage%202026-07-01%20to%202026-12-31.csv" in r.headers["content-disposition"]
     text = r.content.decode("utf-8")
     assert text.startswith("\ufeff")
     rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
@@ -121,12 +121,12 @@ def test_csv_download(server):
 def test_printable_html(server):
     c, lib = server
     r = c.get(
-        f"/api/libraries/{lib}/reports/ccli",
+        f"/api/libraries/{lib}/reports/usage",
         params={"start": "2026-07-01", "end": "2026-12-31", "format": "html", "name": "Grace <Church>"},
     )
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
     page = r.text
-    assert "CCLI song report: Jul 1, 2026 to Dec 31, 2026" in page
+    assert "Song usage: Jul 1, 2026 to Dec 31, 2026" in page
     assert "Grace &lt;Church&gt;: 3 songs in 3 sets" in page
     assert "Songs without a CCLI number (1)" in page and "Sets without a date (1)" in page
     assert "Christmas Eve ideas" in page and "__REDLARK_READY__" in page
@@ -139,9 +139,9 @@ def test_viewers_can_run_the_report_but_strangers_cannot(server, tmp_path):
     token = viewer.post("/api/auth/login", json={"email": "v@x.org", "password": "password1"}).json()["token"]
     viewer.headers["Authorization"] = f"Bearer {token}"
     params = {"start": "2026-07-01", "end": "2026-12-31"}
-    assert viewer.get(f"/api/libraries/{lib}/reports/ccli", params=params).status_code == 200
+    assert viewer.get(f"/api/libraries/{lib}/reports/usage", params=params).status_code == 200
     anon = TestClient(c.app)
-    assert anon.get(f"/api/libraries/{lib}/reports/ccli", params=params).status_code == 401
+    assert anon.get(f"/api/libraries/{lib}/reports/usage", params=params).status_code == 401
 
 
 def test_folder_library_and_songs_missing_from_it(tmp_path, fixtures):

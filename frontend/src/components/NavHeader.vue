@@ -59,6 +59,7 @@ function go(path: string) {
             <button class="mobile-only" @click="go('/sets')"><Icon name="list" />Sets</button>
             <button class="mobile-only" @click="go('/org')"><Icon name="users" />Teams</button>
             <button @click="go('/library')"><Icon name="upload" />Import / Export</button>
+            <button @click="go('/reports')"><Icon name="chartSimple" />Reports</button>
             <button @click="go('/settings')"><Icon name="gear" />Settings</button>
             <button v-if="!app.isLocal" id="logout-button" @click="logout">
               <Icon name="logout" />Log out
