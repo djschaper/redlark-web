@@ -2,6 +2,7 @@
 // The one song renderer: live preview, print/PDF and exported HTML all use this component.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { transposeChord, transpositionChange } from '../lib/chords'
+import { planFit } from '../lib/fit'
 import type { Segment, SongPayload, SongSection, ViewMode } from '../lib/types'
 
 const props = withDefaults(
@@ -13,8 +14,10 @@ const props = withDefaults(
     maxColumns?: number
     /** Fixed content width in px (print/PDF), instead of measuring the on-screen container. */
     fitWidth?: number
+    /** Shrink or grow the text so the whole song shows at once in the parent's box (no scrolling). */
+    fit?: boolean
   }>(),
-  { targetKey: '', mode: 'chords', columns: true, maxColumns: 4, fitWidth: 0 },
+  { targetKey: '', mode: 'chords', columns: true, maxColumns: 4, fitWidth: 0, fit: false },
 )
 
 const key = computed(() => props.targetKey || props.song.key)
@@ -27,6 +30,7 @@ const GAP = 40
 let observer: ResizeObserver | null = null
 
 async function measure() {
+  if (props.fit) return measureFit()
   if (!props.columns || !root.value) return
   measuring.value = true
   await nextTick()
@@ -39,6 +43,75 @@ async function measure() {
   measuring.value = false
 }
 
+// Fit layout: measure once at a reference size, plan columns and scale, then check and shrink if needed.
+const REF_PX = 16
+const fitPx = ref(0)
+const fitBox = ref({ height: 0, content: 0 })
+let fitRun = 0
+
+function outerHeight(el: Element | null): number {
+  if (!(el instanceof HTMLElement)) return 0
+  const cs = getComputedStyle(el)
+  return el.offsetHeight + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0)
+}
+
+async function measureFit() {
+  const el = root.value
+  const box = el?.parentElement
+  if (!el || !box) return
+  const run = ++fitRun
+  const boxHeight = box.clientHeight
+  if (!boxHeight || !box.clientWidth) return // hidden (a tab that isn't showing)
+  fitBox.value = { height: boxHeight, content: 0 }
+  fitPx.value = REF_PX
+  measuring.value = true
+  await nextTick()
+  if (run !== fitRun) return
+  const cs = getComputedStyle(el)
+  const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+  const content = el.querySelector('.song-content') as HTMLElement | null
+  if (!content) {
+    measuring.value = false
+    return
+  }
+  const blocks = [...content.querySelectorAll<HTMLElement>('.section')].map((s) => ({
+    width: s.offsetWidth + (parseFloat(getComputedStyle(s).marginLeft) || 0),
+    height: outerHeight(s),
+  }))
+  const header = outerHeight(el.querySelector('.song-details'))
+  const footer = outerHeight(el.querySelector('.song-footer'))
+  const gap = parseFloat(getComputedStyle(content).columnGap) || REF_PX * 2
+  const width = content.clientWidth
+  const height = boxHeight - padY
+  const plan = planFit({ blocks, header, footer, gap, width, height, minScale: 0.3, maxScale: 3 })
+  measuring.value = false
+
+  // Fonts don't scale exactly linearly, so render, check for overflow, and step down until it fits.
+  // The columns' height cap gets a little more slack each round, so a section that came out
+  // slightly taller than planned doesn't push the song into an extra column.
+  let scale = plan.scale
+  for (let i = 0; i < 12; i++) {
+    const remaining = Math.floor(height - (header + footer) * scale) - 1
+    const cap = Math.ceil(plan.columnHeight * scale * (1.02 + 0.03 * i)) + 2
+    fitPx.value = Math.round(REF_PX * scale * 100) / 100
+    fitBox.value = { height: boxHeight, content: Math.max(1, Math.min(remaining, cap)) }
+    await nextTick()
+    if (run !== fitRun) return
+    const over = content.scrollWidth > content.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1
+    if (!over || scale <= 0.3) break
+    scale *= 0.96
+  }
+}
+
+const fitStyle = computed(() =>
+  props.fit && fitPx.value
+    ? { fontSize: `${fitPx.value}px`, height: `${fitBox.value.height}px` }
+    : {},
+)
+const contentStyle = computed(() =>
+  props.fit && !measuring.value && fitBox.value.content ? { height: `${fitBox.value.content}px` } : {},
+)
+
 onMounted(() => {
   measure()
   if (typeof ResizeObserver !== 'undefined' && root.value?.parentElement) {
@@ -47,7 +120,7 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => observer?.disconnect())
-watch(() => [props.song, props.mode, props.targetKey, props.columns, props.maxColumns, props.fitWidth], measure)
+watch(() => [props.song, props.mode, props.targetKey, props.columns, props.maxColumns, props.fitWidth, props.fit], measure)
 const change = computed(() => transpositionChange(props.song.key, key.value))
 
 const sections = computed<SongSection[]>(() =>
@@ -86,8 +159,8 @@ function hasChords(line: { segments: Segment[] }): boolean {
   <article
     ref="root"
     class="song-sheet"
-    :class="{ lyrics: mode === 'lyrics', columns: columns && cols > 1, measuring }"
-    :style="{ '--cols': cols }"
+    :class="{ lyrics: mode === 'lyrics', columns: !fit && columns && cols > 1, measuring, fit }"
+    :style="[{ '--cols': cols }, fitStyle]"
   >
     <header class="song-details">
       <div class="song-title-block">
@@ -101,7 +174,7 @@ function hasChords(line: { segments: Segment[] }): boolean {
       </div>
     </header>
 
-    <div class="song-content">
+    <div class="song-content" :style="contentStyle">
       <section
         v-for="(section, si) in sections"
         :key="si"
@@ -256,6 +329,73 @@ function hasChords(line: { segments: Segment[] }): boolean {
   font-size: xx-small;
   margin-top: 16px;
   break-inside: avoid;
+}
+
+/* Fit layout: everything in em so it scales with the font size SongSheet picks; sections fill
+   columns top to bottom and never wrap their lines. */
+.song-sheet.fit {
+  overflow: hidden;
+}
+
+.song-sheet.fit .song-name {
+  font-size: 1.5em;
+}
+
+.song-sheet.fit .song-author,
+.song-sheet.fit .song-tempo,
+.song-sheet.fit .section-title,
+.song-sheet.fit .comment,
+.song-sheet.fit .comment-line {
+  font-size: 0.8125em;
+}
+
+.song-sheet.fit .song-key {
+  font-size: 1em;
+}
+
+.song-sheet.fit .key-tempo {
+  min-width: 10em;
+}
+
+.song-sheet.fit .song-content {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: flex-start;
+  column-gap: 2em;
+  padding-bottom: 0;
+}
+
+.song-sheet.fit.measuring .song-content {
+  flex-wrap: nowrap;
+}
+
+.song-sheet.fit .section {
+  width: max-content;
+  padding-top: 1.25em;
+  padding-left: 0.5em;
+}
+
+.song-sheet.fit.lyrics .section {
+  padding-top: 0.9em;
+}
+
+.song-sheet.fit .section.indented {
+  margin-left: 1.5em;
+}
+
+.song-sheet.fit .line {
+  flex-wrap: nowrap;
+}
+
+.song-sheet.fit .lyric-only {
+  white-space: pre;
+}
+
+.song-sheet.fit .song-footer {
+  font-size: 0.5625em;
+  margin-top: 1em;
 }
 
 @media (max-width: 600px) {

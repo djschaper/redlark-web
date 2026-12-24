@@ -31,14 +31,17 @@ EMAIL = "alex@example.org"
 PASSWORD = "sample-password"
 SET_NAME = "2027-01-03"
 
+AMAZING_GRACE = (
+    "[V1]\n.G         C        G\n Amazing grace, how sweet the sound\n.G                  D\n That saved a wretch like me\n.G          C       G\n I once was lost, but now am found\n.G          D       G\n Was blind, but now I see\n"
+    "[V2]\n.G         C        G\n 'Twas grace that taught my heart to fear\n.G                  D\n And grace my fears relieved\n.G          C       G\n How precious did that grace appear\n.G          D       G\n The hour I first believed\n"
+    "[V3]\n.G         C        G\n Through many dangers, toils and snares\n.G                  D\n I have already come\n.G          C       G\n 'Tis grace hath brought me safe thus far\n.G          D       G\n And grace will lead me home\n"
+    "[V4]\n.G         C        G\n When we've been there ten thousand years\n.G                  D\n Bright shining as the sun\n.G          C       G\n We've no less days to sing God's praise\n.G          D       G\n Than when we'd first begun\n"
+)
+
 # Public-domain hymns, so the pictures carry no licensed lyrics.
 SONGS = [
-    (
-        "Amazing Grace",
-        "John Newton",
-        "G",
-        "[V1]\n.G         C        G\n Amazing grace, how sweet the sound\n.G                  D\n That saved a wretch like me\n",
-    ),
+    # Four verses, so the song preview pictures show a song too long for one screen at standard size.
+    ("Amazing Grace", "John Newton", "G", AMAZING_GRACE),
     ("Be Thou My Vision", "Irish traditional", "D", "[V1]\n.D        G    D\n Be Thou my vision, O Lord of my heart\n"),
     ("Holy, Holy, Holy", "Reginald Heber", "E", "[V1]\n.E    C#m   A    E\n Holy, holy, holy! Lord God Almighty\n"),
     (
@@ -89,6 +92,7 @@ SONG_VIEW = (
     "frontend/src/components/SongSheet.vue",
     "frontend/src/components/SongToolbar.vue",
     "frontend/src/lib/swipe.ts",
+    "frontend/src/lib/fit.ts",
     "frontend/src/stores/preview.ts",
 )
 TEAMS_PAGE = ("frontend/src/views/OrgView.vue",)
@@ -214,16 +218,21 @@ def seed(base: str) -> None:
 
 
 def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Locator, sync_playwright
 
     shots: list[tuple[str, str]] = []
     if not any(want(s) for s in (SET_VIEW, SONG_VIEW, TEAMS_PAGE, LIBRARY_PAGE, REPORTS_PAGE)):
         return shots
 
-    def snap(page, name: str, caption: str, full: bool = False) -> None:
+    def snap(target, name: str, caption: str, full: bool = False) -> None:
+        """Screenshot a page, or just one element when given a locator."""
+        page = target.page if isinstance(target, Locator) else target
         page.wait_for_load_state("networkidle")
-        page.wait_for_timeout(400)  # let panels settle (the set slider animates)
-        page.screenshot(path=str(out / name), full_page=full)
+        page.wait_for_timeout(600)  # let panels settle (the set slider animates, the fit layout measures)
+        if isinstance(target, Locator):
+            target.screenshot(path=str(out / name))
+        else:
+            page.screenshot(path=str(out / name), full_page=full)
         shots.append((name, caption))
 
     with sync_playwright() as p:
@@ -258,6 +267,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
 
             if mobile and want(SONG_VIEW):
                 swipe_through_set(ctx, page, base, label, snap)
+            if want(SONG_VIEW):
+                song_layouts(page, base, label, mobile, snap)
 
             if want(TEAMS_PAGE):
                 page.goto(f"{base}/org")
@@ -287,6 +298,22 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             ctx.close()
         browser.close()
     return shots
+
+
+def song_layouts(page, base: str, label: str, mobile: bool, snap) -> None:
+    """The first song of the set in the standard layout, then with Fit on (and in Lyrics on a computer)."""
+    page.goto(f"{base}/sets")
+    page.locator("#set-list li.set", has_text=SET_NAME).click()
+    page.locator("#set-song-list li.song").first.locator(".song-title-container").click()
+    page.locator("#preview-window .song-sheet").wait_for()
+    target = page if mobile else page.locator("#preview")
+    snap(target, f"{label}-song-standard.png", f"Song preview, standard layout ({label})")
+    page.locator(".song-toolbar").get_by_role("button", name="Fit", exact=True).click()
+    page.locator(".song-sheet.fit").wait_for()
+    snap(target, f"{label}-song-fit.png", f"Song preview with Fit on: the whole song at once ({label})")
+    if not mobile:
+        page.locator(".song-toolbar").get_by_role("button", name="Lyrics", exact=True).click()
+        snap(target, f"{label}-song-fit-lyrics.png", "Fit in the Lyrics view (desktop)")
 
 
 def swipe_through_set(ctx, page, base: str, label: str, snap) -> None:

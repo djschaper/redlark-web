@@ -18,6 +18,9 @@ const props = withDefaults(
     fullscreen?: boolean
     hasSheetMusic?: boolean
     sheetMusic?: boolean
+    /** Show the fit-the-whole-song switch (live preview only). */
+    canFit?: boolean
+    fit?: boolean
   }>(),
   {
     info: '',
@@ -27,6 +30,8 @@ const props = withDefaults(
     fullscreen: false,
     hasSheetMusic: false,
     sheetMusic: false,
+    canFit: false,
+    fit: false,
   },
 )
 
@@ -39,6 +44,7 @@ const emit = defineEmits<{
   edit: []
   fullscreen: []
   'update:sheetMusic': [show: boolean]
+  'update:fit': [fit: boolean]
 }>()
 
 const options = computed(() => keyOptions(props.originalKey || props.songKey))
@@ -83,6 +89,16 @@ function choose(format: ExportFormat) {
           <option v-for="k in options" :key="k" :value="k">{{ k }}</option>
         </select>
       </label>
+      <button
+        v-if="canFit && !sheetMusic"
+        type="button"
+        class="fit-toggle"
+        :title="fit ? 'Back to the standard text size' : 'Shrink the text to fit the whole song on screen'"
+        :aria-pressed="fit"
+        @click="emit('update:fit', !fit)"
+      >
+        Fit
+      </button>
       <span class="toolbar-spacer"></span>
       <div class="toolbar-buttons">
         <a v-if="youtubeUrl" class="control-btn" :href="youtubeUrl" target="_blank" rel="noopener" title="YouTube" aria-label="YouTube">
@@ -228,6 +244,29 @@ function choose(format: ExportFormat) {
   background: #ffffff;
 }
 
+.fit-toggle {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--tb-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tb-text-2);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fit-toggle:hover {
+  background: var(--tb-hover);
+  color: var(--tb-text);
+}
+
+.fit-toggle[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--tb-accent-soft);
+  color: var(--tb-accent-text);
+}
+
 .info-text {
   font-size: 12px;
   color: var(--tb-text-2);
@@ -272,7 +311,8 @@ function choose(format: ExportFormat) {
   .tb-seg button {
     min-height: 36px;
   }
-  .key-control {
+  .key-control,
+  .fit-toggle {
     height: 42px;
   }
 }
