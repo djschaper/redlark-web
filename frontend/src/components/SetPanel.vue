@@ -24,7 +24,12 @@ const setFilter = ref('')
 const exportOpen = ref(false)
 const busy = ref(false)
 
-watch(() => props.showOpen, (v) => v && showSets())
+// Also on first load of /sets, once the library is known (the list used to stay empty until a click).
+watch(
+  () => [props.showOpen, app.libraryId] as const,
+  ([open, lib]) => open && lib && showSets(),
+  { immediate: true },
+)
 
 const filteredSets = computed(() => {
   const q = setFilter.value.trim().toLowerCase()
