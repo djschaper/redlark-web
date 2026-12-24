@@ -158,10 +158,14 @@ def export_one_song(
     format: Literal["opensong", "chordpro", "pdf", "html", "text"],
     key: str = "",
     mode: Literal["chords", "lyrics"] = "chords",
+    highlight_chords: bool = False,
     access: LibraryAccess = Depends(library_access),
 ):
     try:
-        return _file_response(export_songs(access.store, [ExportItem(song_id, key)], format, mode=mode))
+        f = export_songs(
+            access.store, [ExportItem(song_id, key)], format, mode=mode, highlight_chords=highlight_chords
+        )
+        return _file_response(f)
     except NotFound as exc:
         raise _not_found(exc)
 
@@ -287,6 +291,7 @@ class ExportRequest(BaseModel):
     combine: bool = True  # PDF/HTML/text: one document instead of a zip of files
     numbered: bool = False
     print_layout: bool = False  # HTML: lay out for printing (no toolbar), used by the Print buttons
+    highlight_chords: bool = False  # PDF/HTML: chords in Redlark blue (the app's Chord color setting)
 
 
 @router.post("/export")
@@ -304,6 +309,7 @@ def export(req: ExportRequest, access: LibraryAccess = Depends(library_access)):
                     combine=req.combine,
                     name=req.name or "Library",
                     print_layout=req.print_layout,
+                    highlight_chords=req.highlight_chords,
                 )
             else:
                 f = export_library(store, req.format, name=req.name or "Library")
@@ -315,6 +321,7 @@ def export(req: ExportRequest, access: LibraryAccess = Depends(library_access)):
                 mode=req.mode,
                 combine=req.combine,
                 print_layout=req.print_layout,
+                highlight_chords=req.highlight_chords,
             )
         elif req.items:
             items = [ExportItem(i.song_id, i.key) for i in req.items]
@@ -330,6 +337,7 @@ def export(req: ExportRequest, access: LibraryAccess = Depends(library_access)):
                     name=req.name or "Songs",
                     numbered=req.numbered,
                     print_layout=req.print_layout,
+                    highlight_chords=req.highlight_chords,
                 )
         else:
             raise HTTPException(400, "Nothing selected to export")

@@ -175,6 +175,14 @@ async function openWebsite() {
           <button type="button" :aria-pressed="app.view === 'lyrics'" @click="app.view = 'lyrics'">Lyrics only</button>
         </div>
       </div>
+      <div class="field">
+        <span class="label" id="chord-color-label">Chord color</span>
+        <div class="segmented" role="group" aria-labelledby="chord-color-label">
+          <button type="button" :aria-pressed="app.highlightChords" @click="app.highlightChords = true">Blue</button>
+          <button type="button" :aria-pressed="!app.highlightChords" @click="app.highlightChords = false">Same as lyrics</button>
+        </div>
+        <small class="muted">Chords in songs, printouts, PDFs and exported pages. Saved on this device.</small>
+      </div>
       <div class="row"><button class="btn" @click="savePrefs">Save</button></div>
 
       <p v-if="!app.isLocal" class="muted">

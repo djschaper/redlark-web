@@ -41,8 +41,17 @@ def build_document(
     mode: Literal["chords", "lyrics"] = "chords",
     print_mode: bool = False,
     dark: bool = False,
+    highlight_chords: bool = False,
 ) -> str:
-    data = {"title": title, "songs": songs, "mode": mode, "print": print_mode, "dark": dark}
+    """``highlight_chords`` shows chords in Redlark blue (the app's Chord color setting)."""
+    data = {
+        "title": title,
+        "songs": songs,
+        "mode": mode,
+        "print": print_mode,
+        "dark": dark,
+        "highlight_chords": highlight_chords,
+    }
     # Escape "</" so song text can never close the script tag.
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
     doc = viewer_template()

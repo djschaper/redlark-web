@@ -1,4 +1,5 @@
 import io
+import json
 import shutil
 import zipfile
 
@@ -91,6 +92,31 @@ def test_export_opensong_and_chordpro(local_client):
     assert "Bless the Lord O my soul" in r.text
     r = c.post(f"/api/libraries/{lib}/export", json={"format": "text", "set_id": "2020-01-05"})
     assert r.headers["content-type"].startswith("text/plain") and "Chorus 1" in r.text
+
+
+def _viewer_data(html: str) -> dict:
+    blob = html.split('<script id="redlark-data" type="application/json">', 1)[1].split("</script>", 1)[0]
+    return json.loads(blob)
+
+
+def test_export_html_carries_chord_color(local_client, monkeypatch):
+    from redlark.render import html_export
+
+    # The real viewer is the built frontend; a bare page with the data slot is enough here.
+    monkeypatch.setattr(html_export, "viewer_template", lambda: f"<title>Redlark</title>{html_export.DATA_MARKER}")
+    c, lib = local_client, local_client.lib
+    sid = c.get(f"/api/libraries/{lib}/songs").json()[0]["id"]
+
+    r = c.get(f"/api/libraries/{lib}/songs/{sid}/export", params={"format": "html"})
+    assert _viewer_data(r.text)["highlight_chords"] is False
+    r = c.get(f"/api/libraries/{lib}/songs/{sid}/export", params={"format": "html", "highlight_chords": "true"})
+    assert _viewer_data(r.text)["highlight_chords"] is True
+
+    body = {"format": "html", "set_id": "2020-01-05", "print_layout": True, "highlight_chords": True}
+    data = _viewer_data(c.post(f"/api/libraries/{lib}/export", json=body).text)
+    assert data["highlight_chords"] is True and data["print"] is True
+    body = {"format": "html", "items": [{"song_id": sid, "key": "G"}], "combine": True}
+    assert _viewer_data(c.post(f"/api/libraries/{lib}/export", json=body).text)["highlight_chords"] is False
 
 
 def test_import_chordpro(local_client, fixtures, opensong_dir):

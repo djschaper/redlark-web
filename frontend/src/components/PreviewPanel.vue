@@ -297,6 +297,7 @@ function edit() {
                 :target-key="preview.key"
                 :mode="app.view"
                 :fit="app.layout === 'fit'"
+                :highlight-chords="app.highlightChords"
               />
             </div>
           </div>

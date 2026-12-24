@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from '../lib/api'
+import { chordColor } from '../lib/chordColor'
 import type { AppInfo, LibraryInfo, SongLayout, SongListMode, SongSummary, Theme, ViewMode } from '../lib/types'
 
 const LS_THEME = 'redlark.theme'
@@ -54,6 +55,11 @@ export const useAppStore = defineStore('app', () => {
   })
   const view = ref<ViewMode>((lsGet(LS_VIEW) as ViewMode) || 'chords')
   const layout = ref<SongLayout>(lsGet(LS_LAYOUT) === 'fit' ? 'fit' : 'standard')
+  // Chords in the theme blue (the default) or the lyrics' colour; saved on this device by lib/chordColor.
+  const highlightChords = computed<boolean>({
+    get: () => chordColor.value !== 'plain',
+    set: (v) => (chordColor.value = v ? 'accent' : 'plain'),
+  })
   // Song list rows stay compact unless the user asks to see tag chips.
   const songListMode = ref<SongListMode>(lsGet(LS_SONG_LIST) === 'tags' ? 'tags' : 'compact')
   const songSearch = ref('')
@@ -145,7 +151,7 @@ export const useAppStore = defineStore('app', () => {
   })
 
   return {
-    info, libraries, libraryId, defaultLibraryId, songs, songsLoading, theme, dark, view, layout, songListMode, songSearch, toast,
+    info, libraries, libraryId, defaultLibraryId, songs, songsLoading, theme, dark, view, layout, highlightChords, songListMode, songSearch, toast,
     isLocal, user, library, canEdit, needsLogin,
     load, loadLibraries, loadSongs, logout, notify, fail,
   }
