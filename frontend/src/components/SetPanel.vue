@@ -5,7 +5,6 @@ import { api, printHtml, saveBlob } from '../lib/api'
 import { ALL_KEYS, isValidKey, keyOptions } from '../lib/chords'
 import type { ExportFormat, SetSummary, ViewMode } from '../lib/types'
 import { useAppStore } from '../stores/app'
-import { useOfflineStore } from '../stores/offline'
 import { usePreviewStore } from '../stores/preview'
 import { useSetStore, type SetEntry } from '../stores/set'
 import Icon from './Icon.vue'
@@ -17,7 +16,6 @@ const emit = defineEmits<{ preview: [] }>()
 const app = useAppStore()
 const set = useSetStore()
 const preview = usePreviewStore()
-const offline = useOfflineStore()
 
 const opening = ref(!!props.showOpen)
 const sets = ref<SetSummary[]>([])
@@ -274,9 +272,6 @@ function onChange() {
           <div v-if="setsLoading" class="loader"></div>
           <li v-for="s in filteredSets" :key="s.id" class="set" @click="loadSet(s)">
             <ScrollTitle :text="s.name" />
-            <span v-if="offline.isSaved(app.libraryId, s.id)" class="saved-offline" title="Saved on this device">
-              <Icon name="circleCheck" />
-            </span>
           </li>
           <li v-if="!setsLoading && !filteredSets.length" class="drop-hint">No sets</li>
         </ul>
@@ -286,16 +281,6 @@ function onChange() {
 </template>
 
 <style>
-#set-list .saved-offline {
-  color: var(--accent);
-  font-size: 13px;
-  display: inline-flex;
-  margin-left: auto;
-  padding: 0 8px;
-  flex: none;
-  align-self: center;
-}
-
 #set {
   flex: 1;
   min-height: 200px;

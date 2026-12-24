@@ -29,9 +29,9 @@ listed so you can choose which version to keep. Deletions are not synced.
 - Song editor (OpenSong or ChordPro syntax)
 - Phone-friendly layout: below 900px the Songs / Set / Preview panels become tabs
 - **Installable app with offline sets** (the website): add Redlark to a phone's home screen (or
-  install it from Chrome / Edge) and it opens in its own window. It keeps every song and the 50
-  newest sets on the device, with the sheet music PDFs of the songs in those sets (recordings too,
-  if turned on in Settings), so they open with no signal. Changes still need a connection. See
+  install it from Chrome / Edge) and it opens in its own window. It keeps whole libraries on the
+  device (every song, set and sheet music PDF, and recordings too if turned on in Settings), so
+  they open with no signal. Each library can be turned off per device in Settings. Changes still need a connection. See
   [Offline use](#offline-use-the-website).
 
 ## Layout
@@ -107,10 +107,11 @@ desktop app removes any it finds) and never in `npm run dev`.
   to the device's copy when there's no connection, or after 4 seconds on a slow one. Answers from
   the device carry `x-redlark-offline: 1`, which shows the offline notice.
 - **Saving ahead**: while online (on opening the app, coming back online, at most every 10
-  minutes) the page downloads `GET /api/libraries/{id}/offline`: every song and the 50 newest sets
-  (by the date in the name, else the day last changed), in one request with an ETag so an
-  unchanged library costs a 304. It keeps each song and set at its own address, plus the PDFs of
-  the songs in those sets, and recordings when Settings says so. Settings → Offline lists them.
+  minutes) the page downloads `GET /api/libraries/{id}/offline` for each library kept on this
+  device: every song and set, in one request with an ETag so an unchanged library costs a 304
+  (`?sets=N` limits it to the N newest sets). It keeps each song and set at its own address, plus
+  every song's PDFs, and recordings when Settings says so. Settings → Offline has a switch per
+  library (on by default, stored on the device) and removes a library's copies when turned off.
 - **Changes** always go to the server; with no connection they fail with a plain message.
 - Logging out, or signing in as someone else, removes everything saved on the device.
 

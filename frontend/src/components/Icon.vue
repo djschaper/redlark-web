@@ -46,7 +46,6 @@ import arrowDown from '@fortawesome/fontawesome-free/svgs/solid/arrow-down.svg?r
 import tag from '@fortawesome/fontawesome-free/svgs/solid/tag.svg?raw'
 import tags from '@fortawesome/fontawesome-free/svgs/solid/tags.svg?raw'
 import cloudArrowDown from '@fortawesome/fontawesome-free/svgs/solid/cloud-arrow-down.svg?raw'
-import circleCheck from '@fortawesome/fontawesome-free/svgs/solid/circle-check.svg?raw'
 import mobileScreen from '@fortawesome/fontawesome-free/svgs/solid/mobile-screen.svg?raw'
 import arrowUpFromBracket from '@fortawesome/fontawesome-free/svgs/solid/arrow-up-from-bracket.svg?raw'
 import squarePlus from '@fortawesome/fontawesome-free/svgs/regular/square-plus.svg?raw'
@@ -59,7 +58,7 @@ const ICONS = {
   list, xmark, rotate, bars, users, trash, fileCode, fileLines, expand, compress, chevronLeft, chevronRight,
   headphones, paperclip, bookOpen, fileAudio, arrowUp, arrowDown,
   tag, tags,
-  cloudArrowDown, circleCheck, mobileScreen, arrowUpFromBracket, squarePlus,
+  cloudArrowDown, mobileScreen, arrowUpFromBracket, squarePlus,
 } as const
 
 export type IconName = keyof typeof ICONS

@@ -3,7 +3,6 @@ import { computed, onMounted, ref } from 'vue'
 import { api, type LocalSettings, type SyncPreview } from '../lib/api'
 import type { LibraryInfo } from '../lib/types'
 import { desktop } from '../lib/desktop'
-import Icon from '../components/Icon.vue'
 import { installDialogOpen, installed } from '../lib/install'
 import { formatBytes } from '../lib/offline'
 import { useAppStore } from '../stores/app'
@@ -17,10 +16,17 @@ const savedAt = computed(() => (offline.saved ? new Date(offline.saved.at).toLoc
 const storageText = computed(() =>
   offline.storage && offline.storage.usage ? `Using ${formatBytes(offline.storage.usage)} on this device` : '',
 )
-// The newest few sets, so a list of 50 doesn't fill the page.
-const shownSets = computed(() => (offline.saved?.sets ?? []).slice(0, 5))
-const moreSets = computed(() => Math.max(0, (offline.saved?.sets.length ?? 0) - shownSets.value.length))
-const showLibraryNames = computed(() => new Set((offline.saved?.sets ?? []).map((s) => s.libraryId)).size > 1)
+// Each library this account can open, with what this device has saved of it.
+const savedFor = (id: string) => offline.saved?.libraries.find((l) => l.id === id)
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+function savedText(id: string): string {
+  const s = savedFor(id)
+  if (!offline.keepsLibrary(id)) return 'Not kept on this device'
+  if (!s) return offline.saving ? 'Saving…' : 'Not saved yet'
+  const parts = [plural(s.songs, 'song'), plural(s.sets, 'set')]
+  if (s.files) parts.push(plural(s.files, 'file'))
+  return parts.join(' · ')
+}
 
 const openInstall = () => (installDialogOpen.value = true)
 
@@ -203,28 +209,26 @@ async function openWebsite() {
       <template v-if="!app.isLocal && offline.supported">
         <h3 id="offline-settings">Offline</h3>
         <p class="muted offline-intro">
-          Redlark keeps every song in your library and your 50 newest sets on this device, with the sheet music
-          for the songs in those sets, so they open with no signal.
+          Redlark keeps each library below on this device, with every song, set and sheet music PDF, so they
+          open with no signal. Turn off a library you don't need on this device to save space.
           <template v-if="!installed">
             <a href="#" @click.prevent="openInstall">Install the app</a> to open them from your home screen.
           </template>
         </p>
-        <ul v-if="offline.saved?.sets.length" class="offline-sets">
-          <li class="offline-songs">
-            <span class="saved-check"><Icon name="circleCheck" /></span>
-            <span class="offline-set-name">All songs</span>
-            <span class="muted">{{ offline.saved.songs ?? 0 }} song{{ offline.saved.songs === 1 ? '' : 's' }}</span>
+        <ul v-if="app.libraries.length" class="offline-sets">
+          <li v-for="lib in app.libraries" :key="lib.id">
+            <label class="offline-library">
+              <input
+                type="checkbox"
+                :checked="offline.keepsLibrary(lib.id)"
+                :aria-label="`Keep ${lib.name} on this device`"
+                @change="offline.setKeepsLibrary(lib.id, ($event.target as HTMLInputElement).checked)"
+              />
+              <span class="offline-set-name">{{ lib.name }}</span>
+            </label>
+            <span class="muted">{{ savedText(lib.id) }}</span>
           </li>
-          <li v-for="s in shownSets" :key="s.libraryId + '/' + s.id">
-            <span class="saved-check"><Icon name="circleCheck" /></span>
-            <span class="offline-set-name">{{ s.name }}</span>
-            <span class="muted">
-              {{ s.songs }} song{{ s.songs === 1 ? '' : 's' }}<template v-if="showLibraryNames"> · {{ s.libraryName }}</template>
-            </span>
-          </li>
-          <li v-if="moreSets" class="muted">and {{ moreSets }} more set{{ moreSets === 1 ? '' : 's' }}</li>
         </ul>
-        <p v-else-if="!offline.saving" class="muted">Nothing is saved on this device yet.</p>
         <label class="row keep-recordings">
           <input type="checkbox" :checked="offline.keepRecordings" @change="offline.setKeepRecordings(($event.target as HTMLInputElement).checked)" />
           Also keep recordings (audio files can be large)
@@ -236,7 +240,7 @@ async function openWebsite() {
           <button class="btn secondary small" :disabled="offline.saving || !offline.saved" @click="clearOffline">Remove from this device</button>
         </div>
         <small class="muted">
-          <template v-if="savedAt">Last saved {{ savedAt }}<template v-if="offline.saved?.files">, with {{ offline.saved.files }} file{{ offline.saved.files === 1 ? '' : 's' }}</template>. </template>
+          <template v-if="savedAt">Last saved {{ savedAt }}. </template>
           {{ storageText }}
         </small>
         <p v-if="offline.lastError" class="error-text"><small>{{ offline.lastError }}</small></p>
@@ -389,9 +393,12 @@ async function openWebsite() {
   flex: 1;
   font-weight: 500;
 }
-.saved-check {
-  color: var(--accent);
-  display: inline-flex;
+.offline-library {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
 }
 .keep-recordings {
   margin-bottom: 10px;

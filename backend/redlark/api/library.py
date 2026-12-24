@@ -33,7 +33,6 @@ from .deps import LibraryAccess, editable_library, library_access
 router = APIRouter(prefix="/api/libraries/{library_id}", tags=["library"])
 
 RECENT_SET_THRESHOLD = 12  # v1: the "recent" dot fades out over the last 12 sets
-OFFLINE_SETS = 50  # sets the installed app keeps on the device
 
 
 def _file_response(f: ExportFile) -> Response:
@@ -216,17 +215,18 @@ def get_set(set_id: str, access: LibraryAccess = Depends(library_access)):
 @router.get("/offline")
 def offline_bundle(
     request: Request,
-    sets: int = Query(OFFLINE_SETS, ge=1, le=500),
+    sets: int | None = Query(None, ge=1),
     access: LibraryAccess = Depends(library_access),
 ):
-    """Everything the installed app keeps for use with no signal: every song and the newest sets.
+    """Everything the installed app keeps for use with no signal: every song and set (or the newest ``sets``).
 
     One request instead of one per song. The ETag lets a phone that already has this exact
     library skip the download (304) when it checks again.
     """
     store = access.store
     out_sets = []
-    for s in recent_sets(store.list_sets(), sets):
+    summaries = store.list_sets()
+    for s in recent_sets(summaries, sets) if sets else summaries:
         try:
             out_sets.append(_set_out(s.id, store.get_set(s.id)))
         except NotFound:

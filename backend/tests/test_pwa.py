@@ -28,7 +28,7 @@ def test_service_worker_and_manifest_are_served_for_the_installed_app(tmp_path, 
     assert "Redlark" in page.text
 
 
-def test_offline_bundle_has_every_song_and_the_newest_sets(tmp_path):
+def test_offline_bundle_has_every_song_and_set(tmp_path):
     app = create_app(Settings(mode="server", database_url=f"sqlite:///{tmp_path / 's.db'}", allow_signup=True))
     c = TestClient(app)
     c.post("/api/auth/signup", json={"email": "a@x.org", "password": "password1", "library_name": "Church"})
@@ -41,6 +41,9 @@ def test_offline_bundle_has_every_song_and_the_newest_sets(tmp_path):
     ]
     for name in ["2026-12-06", "2026-12-27", "2027-01-03 Communion", "2026-12-20"]:
         c.post(f"/api/libraries/{lib}/sets", json={"name": name, "items": [{"song_id": ids[0], "key": "G"}]})
+
+    everything = c.get(f"/api/libraries/{lib}/offline").json()
+    assert len(everything["songs"]) == 3 and len(everything["sets"]) == 4
 
     r = c.get(f"/api/libraries/{lib}/offline", params={"sets": 3})
     assert r.status_code == 200

@@ -25,23 +25,23 @@ const LS_USER = 'redlark.offline.user'
 const LS_SAVED = 'redlark.offline.saved'
 const LS_RECORDINGS = 'redlark.offline.recordings'
 const LS_LIBRARIES = 'redlark.offline.libraries'
-// The newest sets kept on the device (with every song in the library).
-const OFFLINE_SETS = 50
+// Which libraries this device keeps offline (library id -> on/off). Libraries not listed are kept.
+const LS_CHOICES = 'redlark.offline.choices'
 // Saving again when the app is opened or comes back online, at most this often.
 const REFRESH_EVERY_MS = 10 * 60 * 1000
 
-export interface SavedSet {
+/** One library as saved on this device, for Settings. */
+export interface SavedLibrary {
   id: string
   name: string
-  libraryId: string
-  libraryName: string
   songs: number
+  sets: number
+  files: number
 }
 
 interface SavedState {
   at: string
-  sets: SavedSet[]
-  songs: number
+  libraries: SavedLibrary[]
   files: number
 }
 
@@ -49,22 +49,29 @@ interface SavedState {
 interface LibrarySaved {
   etag: string
   probe: string // one saved song's address, to tell whether the browser has since cleared the saved copies
-  sets: SavedSet[]
   songs: number
-  pdfs: string[] // sheet music of the songs in the saved sets
+  sets: number
+  pdfs: string[] // sheet music of every song
   recordings: string[]
 }
 
 const jsonAnswer = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } })
+const libraryBase = (id: string) => `/api/libraries/${encodeURIComponent(id)}`
+
+/** True for a saved song or set of this library (not its lists, which stay for browsing). */
+function isLibraryItem(url: string, base: string): boolean {
+  const path = new URL(url).pathname
+  return (path.startsWith(`${base}/songs/`) || path.startsWith(`${base}/sets/`)) && path.split('/').length === 6
+}
 
 /**
- * Save every song in a library and its newest sets, from one download. Each song and set is
- * kept at its own address, where the service worker looks for it when there's no signal.
+ * Save every song and set in a library, from one download. Each one is kept at its own address,
+ * where the service worker looks for it when there's no signal.
  */
 async function saveLibrary(reads: Cache, lib: LibraryInfo, before: LibrarySaved | undefined): Promise<LibrarySaved> {
-  const base = `/api/libraries/${encodeURIComponent(lib.id)}`
+  const base = libraryBase(lib.id)
   const stillThere = before?.etag && (!before.probe || (await reads.match(before.probe)))
-  const res = await fetch(`${base}/offline?sets=${OFFLINE_SETS}`, {
+  const res = await fetch(`${base}/offline`, {
     credentials: 'same-origin',
     cache: 'no-store',
     headers: stillThere ? { 'if-none-match': before!.etag } : {},
@@ -74,39 +81,35 @@ async function saveLibrary(reads: Cache, lib: LibraryInfo, before: LibrarySaved 
   if (!res.ok) throw new Error(`${base}/offline: ${res.status}`)
   const bundle = (await res.json()) as { sets: SongSetData[]; songs: SongPayload[] }
 
-  const songUrl = (id: string) => `${base}/songs/${encodeURIComponent(id)}`
   const keep = new Set<string>()
-  for (const song of bundle.songs) {
-    keep.add(new URL(songUrl(song.id), location.origin).href)
-    await reads.put(songUrl(song.id), jsonAnswer(song))
+  const put = async (url: string, data: unknown) => {
+    keep.add(new URL(url, location.origin).href)
+    await reads.put(url, jsonAnswer(data))
   }
-  // Songs deleted since the last save.
-  for (const req of await reads.keys()) {
-    const path = new URL(req.url).pathname
-    if (path.startsWith(`${base}/songs/`) && path.split('/').length === 6 && !keep.has(req.url)) await reads.delete(req)
-  }
-  const inSets = new Set<string>()
-  const sets: SavedSet[] = []
-  for (const set of bundle.sets) {
-    await reads.put(`${base}/sets/${encodeURIComponent(set.id)}`, jsonAnswer(set))
-    const ids = set.items.map((i) => i.song_id).filter((id): id is string => !!id)
-    ids.forEach((id) => inSets.add(id))
-    sets.push({ id: set.id, name: set.name, libraryId: lib.id, libraryName: lib.name, songs: ids.length })
-  }
+  for (const song of bundle.songs) await put(`${base}/songs/${encodeURIComponent(song.id)}`, song)
+  for (const set of bundle.sets) await put(`${base}/sets/${encodeURIComponent(set.id)}`, set)
+  // Songs and sets deleted since the last save.
+  for (const req of await reads.keys()) if (isLibraryItem(req.url, base) && !keep.has(req.url)) await reads.delete(req)
+
   const pdfs: string[] = []
   const recordings: string[] = []
   for (const song of bundle.songs) {
-    if (!inSets.has(song.id)) continue
     for (const a of song.attachments ?? []) (a.kind === 'pdf' ? pdfs : recordings).push(api.attachmentUrl(lib.id, a.id))
   }
   return {
     etag: res.headers.get('etag') || '',
-    probe: bundle.songs.length ? songUrl(bundle.songs[0].id) : '',
-    sets,
+    probe: bundle.songs.length ? `${base}/songs/${encodeURIComponent(bundle.songs[0].id)}` : '',
     songs: bundle.songs.length,
+    sets: bundle.sets.length,
     pdfs,
     recordings,
   }
+}
+
+/** Remove a library's saved songs and sets (its PDFs go with the next prune). */
+async function forgetLibrary(reads: Cache, id: string): Promise<void> {
+  const base = libraryBase(id)
+  for (const req of await reads.keys()) if (isLibraryItem(req.url, base)) await reads.delete(req)
 }
 
 function readJson<T>(key: string): T | null {
@@ -128,8 +131,9 @@ function write(key: string, value: string | null): void {
 }
 
 /**
- * Keeps every song and the 50 newest sets (with their sheet music) on this device, so the installed
- * app can show them with no connection, and tracks whether the app is showing saved copies right now.
+ * Keeps whole libraries (every song, set and sheet music PDF) on this device, so the installed app
+ * can show them with no connection, and tracks whether the app is showing saved copies right now.
+ * Each library can be turned off on a device, for large libraries on a phone short of space.
  */
 export const useOfflineStore = defineStore('offline', () => {
   const supported = offlineSupported
@@ -137,18 +141,26 @@ export const useOfflineStore = defineStore('offline', () => {
   // The last answer from the API came from the device (no signal, or the server can't be reached).
   const fromDevice = ref(false)
   const saving = ref(false)
-  const saved = ref<SavedState | null>(readJson<SavedState>(LS_SAVED))
+  const stored = readJson<SavedState>(LS_SAVED)
+  const saved = ref<SavedState | null>(stored && Array.isArray(stored.libraries) ? stored : null)
   const keepRecordings = ref(readJson<boolean>(LS_RECORDINGS) === true)
+  const choices = ref<Record<string, boolean>>(readJson<Record<string, boolean>>(LS_CHOICES) ?? {})
   const storage = ref<StorageUse | null>(null)
   const lastError = ref('')
   let lastRun = 0
   let started = false
 
   const showingSaved = computed(() => !online.value || fromDevice.value)
-  const savedSetIds = computed(() => new Set((saved.value?.sets ?? []).map((s) => `${s.libraryId}/${s.id}`)))
 
-  function isSaved(libraryId: string, setId: string): boolean {
-    return savedSetIds.value.has(`${libraryId}/${setId}`)
+  /** Whether this device keeps a library offline (on unless turned off). */
+  function keepsLibrary(id: string): boolean {
+    return choices.value[id] !== false
+  }
+
+  function setKeepsLibrary(id: string, v: boolean) {
+    choices.value = { ...choices.value, [id]: v }
+    write(LS_CHOICES, JSON.stringify(choices.value))
+    refresh(true)
   }
 
   async function start() {
@@ -176,7 +188,7 @@ export const useOfflineStore = defineStore('offline', () => {
     await refresh()
   }
 
-  /** Save every song and the newest sets (with their sheet music) on the device. */
+  /** Save each library this device keeps offline: every song, set and sheet music PDF. */
   async function refresh(force = false) {
     const app = useAppStore()
     const userId = app.user?.id
@@ -200,13 +212,17 @@ export const useOfflineStore = defineStore('offline', () => {
       const files = await caches.open(FILES_CACHE)
       await saveRead<AppInfo>(reads, '/api/info')
       const libraries = await saveRead<LibraryInfo[]>(reads, '/api/libraries')
-      const sets: SavedSet[] = []
+      const saves: SavedLibrary[] = []
       const wantedFiles = new Set<string>()
       const libInfo = readJson<Record<string, LibrarySaved>>(LS_LIBRARIES) ?? {}
-      let songCount = 0
       let failed = 0
       for (const lib of libraries) {
-        const base = `/api/libraries/${encodeURIComponent(lib.id)}`
+        if (!keepsLibrary(lib.id)) {
+          await forgetLibrary(reads, lib.id)
+          delete libInfo[lib.id]
+          continue
+        }
+        const base = libraryBase(lib.id)
         await Promise.all([
           saveRead<SongSummary[]>(reads, `${base}/songs`),
           saveRead<SetSummary[]>(reads, `${base}/sets`),
@@ -214,21 +230,25 @@ export const useOfflineStore = defineStore('offline', () => {
         ])
         const info = await saveLibrary(reads, lib, libInfo[lib.id])
         libInfo[lib.id] = info
-        sets.push(...info.sets)
-        songCount += info.songs
-        info.pdfs.forEach((u) => wantedFiles.add(u))
-        if (keepRecordings.value) info.recordings.forEach((u) => wantedFiles.add(u))
+        const files = [...info.pdfs, ...(keepRecordings.value ? info.recordings : [])]
+        files.forEach((u) => wantedFiles.add(u))
+        saves.push({ id: lib.id, name: lib.name, songs: info.songs, sets: info.sets, files: files.length })
       }
       // Libraries this account can no longer open are forgotten.
-      for (const id of Object.keys(libInfo)) if (!libraries.some((l) => l.id === id)) delete libInfo[id]
+      for (const id of Object.keys(libInfo)) {
+        if (!libraries.some((l) => l.id === id)) {
+          await forgetLibrary(reads, id)
+          delete libInfo[id]
+        }
+      }
       write(LS_LIBRARIES, JSON.stringify(libInfo))
       failed += await inBatches([...wantedFiles], 2, (url) => saveFile(files, url))
       await pruneFiles(files, wantedFiles)
-      saved.value = { at: new Date().toISOString(), sets, songs: songCount, files: wantedFiles.size }
+      saved.value = { at: new Date().toISOString(), libraries: saves, files: wantedFiles.size }
       write(LS_SAVED, JSON.stringify(saved.value))
       if (failed) lastError.value = `${failed} item${failed === 1 ? '' : 's'} couldn't be saved. Redlark tries again later.`
     } catch {
-      lastError.value = "Couldn't save the latest sets just now. Redlark tries again when it's back online."
+      lastError.value = "Couldn't save the latest songs and sets just now. Redlark tries again when it's back online."
     } finally {
       saving.value = false
       storage.value = await storageUse().catch(() => null)
@@ -257,6 +277,6 @@ export const useOfflineStore = defineStore('offline', () => {
 
   return {
     supported, online, fromDevice, saving, saved, keepRecordings, storage, lastError, showingSaved,
-    isSaved, start, refresh, setKeepRecordings, clear, loadStorage,
+    keepsLibrary, setKeepsLibrary, start, refresh, setKeepRecordings, clear, loadStorage,
   }
 })

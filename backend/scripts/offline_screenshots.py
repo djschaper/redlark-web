@@ -1,8 +1,8 @@
 """Take screenshots of installing Redlark and using it offline, for pull request review.
 
 Starts the hosted app (server mode, a throwaway SQLite database) with sample songs and sets,
-signs in on a phone and a computer so the app saves every song and the newest sets on the
-device, then stops the server and captures the sets and songs as they open with no connection
+signs in on a phone and a computer so the app saves the whole library (every song and set) on
+the device, then stops the server and captures the sets and songs as they open with no connection
 (including a song that's in no set). Uses
 Playwright's Chromium; the frontend must be built first (``npm run build`` in frontend/).
 
@@ -191,7 +191,7 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
         page.get_by_label("Password").fill(PASSWORD)
         page.keyboard.press("Enter")
         page.wait_for_url(lambda u: "/login" not in u)
-        # The service worker is installed and in charge of the page, and the songs and sets are saved.
+        # The service worker is installed and in charge of the page, and the library is saved.
         wait_until(
             page,
             """async () => {
@@ -253,9 +253,6 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
         phone.set_offline(True)
         open_set_and_song(ph, mobile=True)
         snap(ph, "offline-phone-song.png", "Phone with no signal: a song from the set, with the offline notice")
-        open_set_list(ph)
-        ph.locator("#set-list li.set .saved-offline").first.wait_for()
-        snap(ph, "offline-phone-saved-sets.png", "Phone with no signal: saved sets have a check mark")
 
         open_set_and_song(dk, mobile=False)
         dk.get_by_text("Can't reach Redlark right now").wait_for()
