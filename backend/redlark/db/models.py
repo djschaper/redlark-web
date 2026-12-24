@@ -112,3 +112,25 @@ class SetItemRow(Base):
     attrs: Mapped[dict] = mapped_column(JSON, default=dict)
 
     set: Mapped[SetRow] = relationship(back_populates="items")
+
+
+class AttachmentRow(Base):
+    """An audio or PDF file on a song. The bytes live on disk (see storage/sql.py); a delete only sets
+    ``deleted_at`` and removes the bytes, so the row can tell a later sync that the file went away."""
+
+    __tablename__ = "attachments"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    library_id: Mapped[str] = mapped_column(ForeignKey("libraries.id", ondelete="CASCADE"), index=True)
+    song_id: Mapped[str] = mapped_column(ForeignKey("songs.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(8))
+    filename: Mapped[str] = mapped_column(String(255))
+    label: Mapped[str] = mapped_column(String(255), default="")
+    content_type: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), default="")
+    storage_key: Mapped[str] = mapped_column(String(255))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[str] = mapped_column(String(40), default="")
+    updated_at: Mapped[str] = mapped_column(String(40), default="")
+    deleted_at: Mapped[str | None] = mapped_column(String(40), nullable=True)

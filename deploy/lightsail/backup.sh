@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Nightly backup: takes a consistent copy of the SQLite database and uploads it to S3.
+# Nightly backup: takes a consistent copy of the SQLite database and uploads it to S3, then copies
+# any new song attachments (audio and PDF files) to the same bucket.
 # Needs REDLARK_BACKUP_BUCKET in .env and AWS credentials in ~/.aws (see README.md).
 # Cron, as the ubuntu user:  15 10 * * * $HOME/redlark-web/deploy/lightsail/backup.sh >> $HOME/redlark-web/deploy/lightsail/backup.log 2>&1
 set -euo pipefail
@@ -25,6 +26,14 @@ docker run --rm \
   -v "$PWD/backups:/backups:ro" \
   -v "$HOME/.aws:/root/.aws:ro" \
   amazon/aws-cli s3 cp "/backups/$file.gz" "s3://$REDLARK_BACKUP_BUCKET/db/$file.gz"
+
+# Attachments: only new or changed files are sent. Files deleted in Redlark stay in the bucket.
+if docker compose exec -T app test -d /data/attachments; then
+  docker run --rm \
+    --volumes-from "$(docker compose ps -q app)":ro \
+    -v "$HOME/.aws:/root/.aws:ro" \
+    amazon/aws-cli s3 sync /data/attachments "s3://$REDLARK_BACKUP_BUCKET/attachments/" --only-show-errors
+fi
 
 # Keep a week of copies on the server too.
 find backups -name 'redlark-*.db.gz' -mtime +7 -delete

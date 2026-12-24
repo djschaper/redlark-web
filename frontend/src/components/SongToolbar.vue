@@ -16,8 +16,18 @@ const props = withDefaults(
     canExport?: boolean
     canEdit?: boolean
     fullscreen?: boolean
+    hasSheetMusic?: boolean
+    sheetMusic?: boolean
   }>(),
-  { info: '', youtubeUrl: '', canExport: true, canEdit: false, fullscreen: false },
+  {
+    info: '',
+    youtubeUrl: '',
+    canExport: true,
+    canEdit: false,
+    fullscreen: false,
+    hasSheetMusic: false,
+    sheetMusic: false,
+  },
 )
 
 const emit = defineEmits<{
@@ -28,11 +38,18 @@ const emit = defineEmits<{
   export: [format: ExportFormat]
   edit: []
   fullscreen: []
+  'update:sheetMusic': [show: boolean]
 }>()
 
 const options = computed(() => keyOptions(props.originalKey || props.songKey))
 const showKey = computed(() => props.mode === 'chords' && !!props.songKey)
 const menuOpen = ref(false)
+
+// Chords or Lyrics also leaves the sheet music (PDF) view.
+function showText(m: ViewMode) {
+  if (props.sheetMusic) emit('update:sheetMusic', false)
+  emit('update:mode', m)
+}
 
 function choose(format: ExportFormat) {
   menuOpen.value = false
@@ -44,10 +61,19 @@ function choose(format: ExportFormat) {
   <div class="song-toolbar">
     <div class="toolbar-row">
       <div class="tb-seg" role="group" aria-label="View">
-        <button type="button" :aria-pressed="mode === 'chords'" @click="emit('update:mode', 'chords')">Chords</button>
-        <button type="button" :aria-pressed="mode === 'lyrics'" @click="emit('update:mode', 'lyrics')">Lyrics</button>
+        <button type="button" :aria-pressed="!sheetMusic && mode === 'chords'" @click="showText('chords')">Chords</button>
+        <button type="button" :aria-pressed="!sheetMusic && mode === 'lyrics'" @click="showText('lyrics')">Lyrics</button>
+        <button
+          v-if="hasSheetMusic"
+          type="button"
+          title="Show sheet music"
+          :aria-pressed="sheetMusic"
+          @click="emit('update:sheetMusic', true)"
+        >
+          PDF
+        </button>
       </div>
-      <label v-if="showKey" class="key-control" for="key-select">
+      <label v-if="showKey && !sheetMusic" class="key-control" for="key-select">
         Key
         <select
           id="key-select"

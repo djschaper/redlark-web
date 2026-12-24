@@ -37,6 +37,19 @@ class Settings(BaseSettings):
     # Browser channel for PDF rendering: "chromium" (bundled with Playwright) or "msedge"/"chrome".
     pdf_browser_channel: str = ""
     static_dir: Path | None = None
+    # Song attachments (audio and PDF). Hosted: where the files live (default: an "attachments"
+    # folder beside a SQLite database, else in data_dir). Limits are per file and for the whole server.
+    attachments_dir: Path | None = None
+    attachment_max_mb: int = 50
+    attachments_max_total_mb: int = 10240
+
+    def server_attachments_dir(self) -> Path:
+        if self.attachments_dir:
+            return Path(self.attachments_dir)
+        url = self.database_url
+        if url.startswith("sqlite:///") and ":memory:" not in url:
+            return Path(url[len("sqlite:///") :]).parent / "attachments"
+        return Path(self.data_dir) / "attachments"
 
 
 @lru_cache
