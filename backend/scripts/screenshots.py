@@ -189,10 +189,10 @@ def capture(base: str, out: Path) -> list[tuple[str, str]]:
             page.goto(f"{base}/sets")
             page.locator("#set-list li.set", has_text=SET_NAME).click()
             page.locator("#set-song-list li.song").first.wait_for()
+            page.locator("#team .member").first.wait_for()
             if mobile:
-                snap(page, f"{label}-set.png", f"Set tab on a phone, with this week's team ({label})")
+                snap(page, f"{label}-set.png", "Set tab on a phone, with this week's team")
             else:
-                page.locator("#team .member").first.wait_for()
                 snap(page, f"{label}-set-team.png", "Songs, the open set and its Team panel (desktop)")
 
             page.goto(f"{base}/org")

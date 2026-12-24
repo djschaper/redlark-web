@@ -48,7 +48,7 @@ function pickPerson(e: Event) {
 </script>
 
 <template>
-  <div id="team" class="panel">
+  <div id="team" class="panel" :class="{ 'no-roster': app.isLocal || !orgId }">
     <h2>
       Team
       <small v-if="teamName" class="team-source">from {{ teamName }}</small>
@@ -56,7 +56,7 @@ function pickPerson(e: Event) {
     <template v-if="!app.isLocal && orgId">
       <div v-if="app.canEdit" class="team-controls">
         <select class="text-input" aria-label="Start from a team" @change="pickTeam">
-          <option value="">Start from a team…</option>
+          <option value="">From a team…</option>
           <option v-for="t in teams" :key="t.id" :value="t.id">{{ t.name }} ({{ t.people.length }})</option>
         </select>
         <select class="text-input" aria-label="Add a person" :disabled="!notOnSet.length" @change="pickPerson">
@@ -94,7 +94,7 @@ function pickPerson(e: Event) {
 
 <style>
 #team {
-  flex: 0 1 220px;
+  flex: 0 1 260px;
   min-height: 140px;
 }
 
