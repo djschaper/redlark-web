@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { api, printHtml, saveBlob } from '../lib/api'
 import { parseKey, transposeChord } from '../lib/chords'
 import { useFullscreen } from '../lib/fullscreen'
+import { dragOffset, lockAxis, swipeStep } from '../lib/swipe'
 import type { Attachment, ExportFormat } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
@@ -134,8 +135,88 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
-onMounted(() => document.addEventListener('keydown', onKey))
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
+// Swiping sideways on the song (touch or pen) steps through the set too: the song follows the finger
+// and the next one slides in. Up and down still scroll, two fingers still zoom, and the audio player
+// and toolbar sit outside the swipe area. Off while the page is pinch-zoomed, so panning works.
+const swipeEl = ref<HTMLElement | null>(null)
+const dragX = ref(0)
+const dragging = ref(false)
+const slideIn = ref<'' | 'from-right' | 'from-left'>('')
+const zoomed = ref(false)
+let gesture: { id: number; x: number; y: number; t: number; axis: 'x' | 'y' | null } | null = null
+let pendingSlide: '' | 'from-right' | 'from-left' = ''
+
+const canGo = (step: -1 | 1) => setIndex.value >= 0 && !!set.entries[setIndex.value + step]
+
+function endGesture() {
+  gesture = null
+  dragging.value = false
+  dragX.value = 0
+}
+
+function onPointerDown(e: PointerEvent) {
+  if (e.pointerType === 'mouse') return // a mouse drag selects text
+  if (!e.isPrimary) return endGesture() // a second finger: zooming, not swiping
+  if (setIndex.value < 0 || zoomed.value || pendingSlide) return
+  if ((e.target as Element | null)?.closest('input, select, textarea, [contenteditable]')) return
+  gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, axis: null }
+}
+
+function onPointerMove(e: PointerEvent) {
+  const g = gesture
+  if (!g || e.pointerId !== g.id) return
+  const dx = e.clientX - g.x
+  if (!g.axis) {
+    g.axis = lockAxis(dx, e.clientY - g.y)
+    if (g.axis === 'y') return void (gesture = null) // a scroll: leave it to the browser
+    if (g.axis !== 'x') return
+    try {
+      swipeEl.value?.setPointerCapture(e.pointerId)
+    } catch {
+      // the pointer may already be gone
+    }
+    dragging.value = true
+  }
+  dragX.value = dragOffset(dx, canGo)
+}
+
+function onPointerUp(e: PointerEvent) {
+  const g = gesture
+  if (!g || e.pointerId !== g.id) return
+  gesture = null
+  if (g.axis !== 'x') return
+  const width = swipeEl.value?.clientWidth || window.innerWidth
+  const step = swipeStep({ dx: e.clientX - g.x, ms: e.timeStamp - g.t, width })
+  if (step && canGo(step)) {
+    // Keep the old song where the finger left it until the next one is ready, then slide that in.
+    pendingSlide = step === 1 ? 'from-right' : 'from-left'
+    goSet(step)
+  } else {
+    endGesture() // snaps back
+  }
+}
+
+watch(
+  () => [preview.loading, preview.setUid, preview.song?.id] as const,
+  () => {
+    if (!pendingSlide || preview.loading) return
+    slideIn.value = pendingSlide
+    pendingSlide = ''
+    endGesture()
+  },
+)
+
+const updateZoom = () => (zoomed.value = (window.visualViewport?.scale ?? 1) > 1.01)
+
+onMounted(() => {
+  document.addEventListener('keydown', onKey)
+  window.visualViewport?.addEventListener('resize', updateZoom)
+  updateZoom()
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onKey)
+  window.visualViewport?.removeEventListener('resize', updateZoom)
+})
 
 function edit() {
   if (preview.song) router.push({ name: 'edit-song', params: { id: preview.song.id } })
@@ -191,9 +272,26 @@ function edit() {
           @pick="(t) => emit('searchTag', t)"
         />
         <AudioBar v-if="audioFiles.length" :files="audioFiles" :url-for="fileUrl" />
-        <SheetMusic v-if="showSheet && pdfFiles.length" :files="pdfFiles" :url-for="fileUrl" />
-        <div v-else class="sheet-scroll">
-          <SongSheet :song="preview.song" :target-key="preview.key" :mode="app.view" />
+        <div
+          ref="swipeEl"
+          class="swipe-area"
+          :class="{ 'can-swipe': setIndex >= 0 && !zoomed }"
+          @pointerdown="onPointerDown"
+          @pointermove="onPointerMove"
+          @pointerup="onPointerUp"
+          @pointercancel="endGesture"
+        >
+          <div
+            class="swipe-slide"
+            :class="[slideIn, { dragging }]"
+            :style="dragX ? { transform: `translateX(${dragX}px)` } : undefined"
+            @animationend="slideIn = ''"
+          >
+            <SheetMusic v-if="showSheet && pdfFiles.length" :files="pdfFiles" :url-for="fileUrl" />
+            <div v-else class="sheet-scroll">
+              <SongSheet :song="preview.song" :target-key="preview.key" :mode="app.view" />
+            </div>
+          </div>
         </div>
       </template>
       <div v-else class="preview-empty">Select a song to preview it</div>
@@ -234,6 +332,64 @@ function edit() {
   flex: 1;
   overflow: auto;
   scrollbar-width: thin;
+}
+
+/* Swiping through the set: the browser keeps vertical scrolling and pinch zoom, we get sideways
+   moves. Set on the scroller itself, since a scroller doesn't take its parent's touch-action. */
+.swipe-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.swipe-area.can-swipe,
+.swipe-area.can-swipe .sheet-scroll {
+  touch-action: pan-y pinch-zoom;
+}
+
+.swipe-slide {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.2s ease;
+}
+
+.swipe-slide.dragging {
+  transition: none;
+}
+
+.swipe-slide.from-right {
+  animation: swipe-in-right 0.2s ease-out;
+}
+
+.swipe-slide.from-left {
+  animation: swipe-in-left 0.2s ease-out;
+}
+
+@keyframes swipe-in-right {
+  from {
+    transform: translateX(48px);
+    opacity: 0.3;
+  }
+}
+
+@keyframes swipe-in-left {
+  from {
+    transform: translateX(-48px);
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-slide,
+  .swipe-slide.from-right,
+  .swipe-slide.from-left {
+    transition: none;
+    animation: none;
+  }
 }
 
 .sheet-scroll .song-sheet {
