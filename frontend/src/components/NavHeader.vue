@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { installDialogOpen, installed } from '../lib/install'
+import { offlineSupported } from '../lib/offline'
 import { useAppStore } from '../stores/app'
 import Icon from './Icon.vue'
 
@@ -13,6 +15,11 @@ async function logout() {
   menuOpen.value = false
   await app.logout()
   router.push('/login')
+}
+
+function openInstall() {
+  menuOpen.value = false
+  installDialogOpen.value = true
 }
 
 function go(path: string) {
@@ -59,8 +66,12 @@ function go(path: string) {
             <button class="mobile-only" @click="go('/sets')"><Icon name="list" />Sets</button>
             <button class="mobile-only" @click="go('/org')"><Icon name="users" />Teams</button>
             <button class="mobile-only" @click="go('/reports')"><Icon name="chartSimple" />Reports</button>
+            <button id="libraries-button" @click="go('/libraries')"><Icon name="bookOpen" />Libraries</button>
             <button @click="go('/library')"><Icon name="upload" />Import / Export</button>
             <button @click="go('/settings')"><Icon name="gear" />Settings</button>
+            <button v-if="!app.isLocal && offlineSupported && !installed" id="install-button" @click="openInstall">
+              <Icon name="mobileScreen" />Install app
+            </button>
             <button v-if="!app.isLocal" id="logout-button" @click="logout">
               <Icon name="logout" />Log out
             </button>

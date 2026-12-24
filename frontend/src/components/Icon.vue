@@ -46,6 +46,10 @@ import arrowUp from '@fortawesome/fontawesome-free/svgs/solid/arrow-up.svg?raw'
 import arrowDown from '@fortawesome/fontawesome-free/svgs/solid/arrow-down.svg?raw'
 import tag from '@fortawesome/fontawesome-free/svgs/solid/tag.svg?raw'
 import tags from '@fortawesome/fontawesome-free/svgs/solid/tags.svg?raw'
+import cloudArrowDown from '@fortawesome/fontawesome-free/svgs/solid/cloud-arrow-down.svg?raw'
+import mobileScreen from '@fortawesome/fontawesome-free/svgs/solid/mobile-screen.svg?raw'
+import arrowUpFromBracket from '@fortawesome/fontawesome-free/svgs/solid/arrow-up-from-bracket.svg?raw'
+import squarePlus from '@fortawesome/fontawesome-free/svgs/regular/square-plus.svg?raw'
 import { computed } from 'vue'
 
 const ICONS = {
@@ -55,6 +59,7 @@ const ICONS = {
   list, chartSimple, xmark, rotate, bars, users, trash, fileCode, fileLines, expand, compress, chevronLeft, chevronRight,
   headphones, paperclip, bookOpen, fileAudio, arrowUp, arrowDown,
   tag, tags,
+  cloudArrowDown, mobileScreen, arrowUpFromBracket, squarePlus,
 } as const
 
 export type IconName = keyof typeof ICONS

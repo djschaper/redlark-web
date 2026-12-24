@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -25,7 +27,7 @@ from ..exchange import (
     read_upload,
 )
 from ..render.payload import song_payload
-from ..storage.base import NotFound, song_recency
+from ..storage.base import NotFound, recent_sets, song_recency
 from .deps import LibraryAccess, editable_library, library_access
 
 router = APIRouter(prefix="/api/libraries/{library_id}", tags=["library"])
@@ -208,6 +210,39 @@ def get_set(set_id: str, access: LibraryAccess = Depends(library_access)):
         return _set_out(set_id, access.store.get_set(set_id))
     except NotFound as exc:
         raise _not_found(exc)
+
+
+@router.get("/offline")
+def offline_bundle(
+    request: Request,
+    sets: int | None = Query(None, ge=1),
+    access: LibraryAccess = Depends(library_access),
+):
+    """Everything the installed app keeps for use with no signal: every song and set (or the newest ``sets``).
+
+    One request instead of one per song. The ETag lets a phone that already has this exact
+    library skip the download (304) when it checks again.
+    """
+    store = access.store
+    out_sets = []
+    summaries = store.list_sets()
+    for s in recent_sets(summaries, sets) if sets else summaries:
+        try:
+            out_sets.append(_set_out(s.id, store.get_set(s.id)))
+        except NotFound:
+            continue
+    songs = []
+    for s in store.list_songs():
+        try:
+            songs.append(_song_out(store, s.id))
+        except NotFound:
+            continue
+    body = json.dumps(jsonable_encoder({"sets": out_sets, "songs": songs}), separators=(",", ":")).encode()
+    etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/json", headers=headers)
 
 
 @router.post("/sets", status_code=201)

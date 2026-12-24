@@ -1,0 +1,112 @@
+name: Offline screenshots
+
+# Installs Redlark in a phone-sized browser and a computer-sized one with sample data, stops the
+# server, and takes screenshots of the sets and songs opening with no connection. This both shows
+# the installed app for review and tests that it works offline (the run fails if it doesn't).
+# The pictures are kept as a download on this run's page and, for pull requests from this
+# repository, posted in one comment on the pull request (stored on the pr-screenshots branch,
+# which is never merged). Runs when the files behind offline use or installing change.
+
+on:
+  pull_request:
+    paths:
+      - frontend/pwa/**
+      - frontend/public/**
+      - frontend/index.html
+      - frontend/vite.config.ts
+      - frontend/src/App.vue
+      - frontend/src/lib/api.ts
+      - frontend/src/lib/install.ts
+      - frontend/src/lib/offline.ts
+      - backend/redlark/api/library.py
+      - frontend/src/stores/offline.ts
+      - frontend/src/components/InstallDialog.vue
+      - frontend/src/views/LibrariesView.vue
+      - backend/redlark/app.py
+      - backend/scripts/offline_screenshots.py
+      - .github/workflows/offline-screenshots.yml
+  workflow_dispatch:
+
+concurrency:
+  group: offline-screenshots-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the app
+        run: |
+          (cd frontend && npm ci && npm run build)
+          (cd backend && uv sync && uv run playwright install --with-deps chromium)
+      - name: Take screenshots offline
+        working-directory: backend
+        run: uv run python scripts/offline_screenshots.py "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+      - name: Post them on the pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          SHOTS: ${{ runner.temp }}/shots
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          dir="pr-$PR/${SHA:0:7}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          work="$RUNNER_TEMP/pr-screenshots"
+          if git ls-remote --exit-code origin pr-screenshots >/dev/null; then
+            git fetch --depth 1 origin pr-screenshots
+            git worktree add "$work" FETCH_HEAD
+          else
+            git worktree add --detach "$work"
+            (cd "$work" && git checkout --orphan pr-screenshots && git rm -rfq . && \
+              printf 'Screenshots for pull request review, made by the screenshot workflows in .github/workflows. Never merged.\n' > README.md)
+          fi
+          mkdir -p "$work/$dir"
+          cp "$SHOTS"/*.png "$work/$dir/"
+          cd "$work"
+          git add -A
+          git commit -qm "Offline screenshots for #$PR at ${SHA:0:7}"
+          for i in 1 2 3 4 5; do
+            git push -q origin HEAD:pr-screenshots && break
+            git fetch -q --depth 1 origin pr-screenshots && git rebase -q FETCH_HEAD
+          done
+          base="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/pr-screenshots/$dir"
+          {
+            echo "<!-- redlark-offline-screenshots -->"
+            echo "### Installing and offline, at ${SHA:0:7}"
+            echo
+            echo "Sample data, light theme. The server is stopped before the offline pictures, so they show what the device saved. Updated on every push; all files are on [this run]($RUN_URL)."
+            while IFS=$'\t' read -r name caption; do
+              echo
+              echo "**$caption**"
+              echo
+              echo "<img src=\"$base/$name\" alt=\"$caption\" width=\"$([[ $name == *phone-* ]] && echo 300 || echo 800)\">"
+            done < "$SHOTS/index.md"
+          } > "$RUNNER_TEMP/comment.md"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- redlark-offline-screenshots -->")))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          fi

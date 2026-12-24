@@ -30,6 +30,12 @@ listed so you can choose which version to keep. Deletions are not synced.
   number, sets used and dates, for reporting to CCLI; download as CSV or print
 - Song editor (OpenSong or ChordPro syntax)
 - Phone-friendly layout: below 900px the Songs / Set / Preview panels become tabs
+- **Installable app with offline sets** (the website): add Redlark to a phone's home screen (or
+  install it from Chrome / Edge) and it opens in its own window. It keeps whole libraries on the
+  device (every song, set and sheet music PDF, and recordings too if turned on in Settings), so
+  they open with no signal. The **Libraries** page (menu → Libraries) sets, per device, what to keep
+  of each library, and which library opens first; owners and admins rename libraries there. Changes still need a connection. See
+  [Offline use](#offline-use-the-website).
 
 ## Layout
 
@@ -91,6 +97,31 @@ redlark upload-library OPENSONG_FOLDER LIBRARY_ID   # bulk copy into a hosted li
 ```
 
 `LIBRARY` is an OpenSong folder or a `.db` file.
+
+## Offline use (the website)
+
+The built app has a service worker, `frontend/pwa/sw.js`, which the `redlark-service-worker`
+plugin in `frontend/vite.config.ts` writes into the build as `sw.js` with the list of files to
+keep (so no extra packages). It is registered by `src/stores/offline.ts` in server mode only (the
+desktop app removes any it finds) and never in `npm run dev`.
+
+- **App files** are saved when the worker installs; each build gets a new version.
+- **Reads** (`GET /api/info`, libraries, songs, sets, tags) go to the server first and fall back
+  to the device's copy when there's no connection, or after 4 seconds on a slow one. Answers from
+  the device carry `x-redlark-offline: 1`, which shows the offline notice.
+- **Saving ahead**: while online (on opening the app, coming back online, at most every 10
+  minutes) the page downloads `GET /api/libraries/{id}/offline` for each library kept on this
+  device: every song and set, in one request with an ETag so an unchanged library costs a 304
+  (`?sets=N` limits it to the N newest sets). It keeps each song and set at its own address, plus
+  every song's PDFs. The Libraries page sets each library to **Off**, **Songs and sheet music**
+  (the default) or **Also recordings**, stored on the device; Off removes that library's copies.
+- **Changes** always go to the server; with no connection they fail with a plain message.
+- Logging out, or signing in as someone else, removes everything saved on the device.
+
+iPhones install from Safari's **Share → Add to Home Screen** (the app shows these steps). Safari
+may clear a web app's saved data if it isn't opened for a few weeks; opening it with signal
+saves the sets again. The `Offline screenshots` check (`backend/scripts/offline_screenshots.py`)
+installs the app in Chromium, stops the server and checks that sets and songs still open.
 
 ## Configuration (environment, prefix `REDLARK_`)
 
