@@ -225,7 +225,7 @@ watch(
 
 /* The found items scroll in their own box, so the Import button stays close by. */
 .import-items {
-  max-height: 360px;
+  max-height: min(360px, 50vh);
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);

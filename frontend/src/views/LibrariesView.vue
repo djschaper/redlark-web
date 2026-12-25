@@ -205,7 +205,13 @@ onMounted(() => offline.loadStorage())
 
 .library-access {
   font-size: 13px;
+  font-weight: 500;
+  color: var(--accent-text);
   align-self: flex-start;
+}
+
+.library-access:hover {
+  text-decoration: underline;
 }
 
 .library-default {

@@ -388,10 +388,13 @@ IMPORT_COUNT = 30
 
 def libraries_page(page, base: str, label: str, mobile: bool, snap) -> None:
     """The Libraries page with Import / Export, then a big import checked (its list scrolls in a box)."""
+    # The page scrolls inside its panel, so a full-page picture only shows the window: make it tall instead.
+    size = page.viewport_size
+    page.set_viewport_size({"width": size["width"], "height": 2000})
     page.goto(f"{base}/libraries")
     section = page.locator("section.import-export")
     section.locator(".export-list li").first.wait_for()
-    snap(page, f"{label}-libraries.png", f"Libraries page, with Import / Export at the bottom ({label})", full=True)
+    snap(page, f"{label}-libraries.png", f"Libraries page, with Import / Export at the bottom ({label})")
     with tempfile.TemporaryDirectory() as tmp:
         paths = []
         for i in range(1, IMPORT_COUNT + 1):
@@ -400,8 +403,11 @@ def libraries_page(page, base: str, label: str, mobile: bool, snap) -> None:
             paths.append(str(path))
         section.locator("input[type=file]:not([webkitdirectory])").set_input_files(paths)
         section.locator(".import-items").wait_for()
+    # Back to the real window height, since the list's box is at most half the window tall.
+    page.set_viewport_size(size)
+    section.locator("h4").first.evaluate("el => el.scrollIntoView({ block: 'start' })")
     snap(
-        section,
+        page,
         f"{label}-import-preview.png",
         f"Importing {IMPORT_COUNT} files: the list scrolls in its box, with Import right below it ({label})",
     )
