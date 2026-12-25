@@ -352,6 +352,10 @@ function onChange() {
   flex-wrap: wrap;
 }
 
+#edit-set-tools #set-name {
+  flex: 1 1 0; /* shrinks before anything wraps, unless the panel is narrow (below) */
+}
+
 @container (max-width: 320px) {
   #edit-set-tools #set-date {
     flex-grow: 1;
