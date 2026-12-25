@@ -215,7 +215,7 @@ function toEntry(song: SongSummary): SetEntry {
         </div>
       </div>
       <label v-if="app.libraries.length > 1" class="search-option">
-        <span class="search-option-label">Library</span>
+        <span class="search-option-label">Search in</span>
         <select v-model="searchLibrary" class="text-input" aria-label="Library to search">
           <option :value="ALL_LIBRARIES">All libraries</option>
           <option v-for="lib in app.libraries" :key="lib.id" :value="lib.id">{{ lib.name }}</option>
