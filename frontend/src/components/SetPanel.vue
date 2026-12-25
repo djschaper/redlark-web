@@ -343,6 +343,25 @@ function onChange() {
   font-weight: 500;
 }
 
+/* In a narrow Set panel (beside the song list on a computer) the name gets a row of its own. */
+#edit-set-view {
+  container-type: inline-size;
+}
+
+#edit-set-tools {
+  flex-wrap: wrap;
+}
+
+@container (max-width: 320px) {
+  #edit-set-tools #set-date {
+    flex-grow: 1;
+  }
+  #edit-set-tools #set-name {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
+
 #set-date {
   flex-shrink: 0;
   width: 9.5em;
