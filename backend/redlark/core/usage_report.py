@@ -4,8 +4,8 @@ CCLI takes reports typed into its reporting site song by song (auto-reporting is
 its paid partners), so this builds a list to work from: one row per song with its CCLI number,
 how many sets it was in and the dates, plus the sets themselves.
 
-Sets have no date field. A set is dated by its name, which starts with ``YYYY-MM-DD`` (see
-:func:`redlark.storage.base.parse_set_date`); sets without one are listed so none go missing
+A set is placed by its date (see :func:`redlark.storage.base.set_date`: the date saved with it,
+else a ``YYYY-MM-DD`` at the start of its name); sets without one are listed so none go missing
 unnoticed. A song that appears twice in one set counts once for that set.
 """
 
@@ -17,7 +17,7 @@ import io
 from dataclasses import asdict, dataclass, field
 from datetime import date
 
-from ..storage.base import LibraryStore, NotFound, parse_set_date
+from ..storage.base import LibraryStore, NotFound, set_date
 
 
 @dataclass
@@ -70,7 +70,7 @@ def build_report(store: LibraryStore, start: date, end: date) -> UsageReport:
 
     dated: list[tuple[date, str, str]] = []
     for summary in store.list_sets():
-        d = parse_set_date(summary.name)
+        d = set_date(summary.name, summary.date)
         if d is None:
             report.undated_sets.append(summary.name)
         elif start <= d <= end:

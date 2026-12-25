@@ -115,8 +115,8 @@ async function print() {
 
       <details v-if="report.undated_sets.length" class="usage-details">
         <summary>
-          {{ report.undated_sets.length }} {{ report.undated_sets.length === 1 ? 'set has' : 'sets have' }} no date in
-          the name and {{ report.undated_sets.length === 1 ? "isn't" : "aren't" }} included
+          {{ report.undated_sets.length }} {{ report.undated_sets.length === 1 ? 'set has' : 'sets have' }} no date and
+          {{ report.undated_sets.length === 1 ? "isn't" : "aren't" }} included. Open one and pick its date to count it.
         </summary>
         <ul>
           <li v-for="n in report.undated_sets" :key="n">{{ n }}</li>

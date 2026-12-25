@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 from typing import Literal
@@ -199,12 +200,15 @@ class SetItemIn(BaseModel):
 class SetIn(BaseModel):
     name: str = Field(min_length=1)
     items: list[SetItemIn]
+    # The day the set is for. Left out (an older app), it comes from a date at the start of the name.
+    date: dt.date | None = None
 
 
 def _set_out(set_id: str, s: SongSet) -> dict:
     return {
         "id": set_id,
         "name": s.name,
+        "date": s.date,
         "last_modified": s.last_modified,
         "items": [{"song_id": i.song_id or None, "name": i.name, "key": i.key, "type": i.type} for i in s.items],
     }
@@ -218,12 +222,14 @@ def _set_from(store, data: SetIn) -> SongSet:
         except NotFound:
             raise HTTPException(400, f"Unknown song: {i.song_id}")
         items.append(SetItem(name=title, key=i.key, song_id=i.song_id))
-    return SongSet(name=data.name.strip(), items=items)
+    return SongSet(name=data.name.strip(), items=items, date=data.date.isoformat() if data.date else "")
 
 
 @router.get("/sets")
 def list_sets(access: LibraryAccess = Depends(library_access)):
-    return [{"id": s.id, "name": s.name, "last_modified": s.last_modified} for s in access.store.list_sets()]
+    return [
+        {"id": s.id, "name": s.name, "date": s.date, "last_modified": s.last_modified} for s in access.store.list_sets()
+    ]
 
 
 @router.get("/sets/{set_id}")

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from sqlalchemy import create_engine, event
+from datetime import date
+
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 
@@ -28,3 +30,19 @@ def make_sessionmaker(engine: Engine) -> sessionmaker:
 def create_all(engine: Engine) -> None:
     """Create tables directly (SQLite desktop libraries & tests). Hosted Postgres uses Alembic."""
     Base.metadata.create_all(engine)
+    _add_set_dates(engine)
+
+
+def _add_set_dates(engine: Engine) -> None:
+    """A library made before sets had their own date gets the column (``create_all`` only adds
+    tables), and sets named like '2026-12-20 ...' get that date (as migration 0004 does)."""
+    if "set_date" in {c["name"] for c in inspect(engine).get_columns("sets")}:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE sets ADD COLUMN set_date VARCHAR(10) NOT NULL DEFAULT ''"))
+        for set_id, name in conn.execute(text("SELECT id, name FROM sets")).all():
+            try:
+                d = date.fromisoformat((name or "").strip()[:10]).isoformat()
+            except ValueError:
+                continue
+            conn.execute(text("UPDATE sets SET set_date = :d WHERE id = :id"), {"d": d, "id": set_id})

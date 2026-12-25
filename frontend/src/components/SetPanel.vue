@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
 import { api, printHtml, saveBlob } from '../lib/api'
 import { ALL_KEYS, isValidKey, keyOptions } from '../lib/chords'
+import { dateBesideName, formatSetDate } from '../lib/setName'
 import type { ExportFormat, SetSummary, ViewMode } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
@@ -33,7 +34,12 @@ watch(
 
 const filteredSets = computed(() => {
   const q = setFilter.value.trim().toLowerCase()
-  return q ? sets.value.filter((s) => s.name.toLowerCase().includes(q)) : sets.value
+  if (!q) return sets.value
+  const matches = (s: SetSummary) => {
+    if (s.name.toLowerCase().includes(q)) return true
+    return s.date ? s.date.includes(q) || formatSetDate(s.date).toLowerCase().includes(q) : false
+  }
+  return sets.value.filter(matches)
 })
 
 async function showSets() {
@@ -58,15 +64,15 @@ async function loadSet(s: SetSummary) {
   }
 }
 
-// Ctrl/Cmd+S saves the set (same rules as the save button); with no name yet, jump to the name box.
-const nameInput = ref<HTMLInputElement | null>(null)
+// Ctrl/Cmd+S saves the set (same rules as the save button); with no date yet, jump to the date box.
+const dateInput = ref<HTMLInputElement | null>(null)
 function onSaveShortcut(e: KeyboardEvent) {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return
   e.preventDefault()
   if (!app.canEdit || set.saving) return
-  if (set.dirty && set.entries.length && !set.name.trim()) {
-    nameInput.value?.focus()
-    app.notify('Name the set to save it')
+  if (set.dirty && set.entries.length && !set.date) {
+    dateInput.value?.focus()
+    app.notify("Pick the set's date to save it")
     return
   }
   if (set.canSave) set.save()
@@ -94,7 +100,17 @@ function keysFor(e: SetEntry) {
   return isValidKey(e.key) ? keyOptions(e.key) : ALL_KEYS
 }
 
-const setName = computed(() => set.name.trim() || 'Full Set')
+const setName = computed(() => set.saveName || 'Full Set')
+
+// The save button says what's missing when only the date is.
+const saveTitle = computed(() =>
+  set.dirty && set.entries.length && !set.date ? "Pick the set's date to save it" : 'Save set (Ctrl+S)',
+)
+
+// A name cleared out goes back to the date it defaults to.
+function onNameBlur() {
+  if (!set.name.trim() && set.date) set.name = set.date
+}
 
 async function doExport(format: ExportFormat, mode: ViewMode = app.view) {
   exportOpen.value = false
@@ -194,11 +210,13 @@ function onChange() {
     <div class="slider" :class="{ opening }">
       <div class="slide" id="edit-set-view">
         <div class="toolbar" id="edit-set-tools">
-          <input id="set-name" ref="nameInput" v-model="set.name" class="text-input" type="text" placeholder="Unsaved set"
-            aria-label="Set name" @input="set.dirty = true" />
+          <input id="set-date" ref="dateInput" class="text-input" type="date" :value="set.date" title="The set's date"
+            aria-label="Set date" required @input="set.setDate(($event.target as HTMLInputElement).value)" />
+          <input id="set-name" v-model="set.name" class="text-input" type="text" :placeholder="set.date || 'Unsaved set'"
+            title="Set name: the date unless you change it" aria-label="Set name" @input="set.dirty = true" @blur="onNameBlur" />
           <button
             class="btn"
-            title="Save set (Ctrl+S)"
+            :title="saveTitle"
             :disabled="!set.canSave || set.saving || !app.canEdit"
             @click="set.save()"
           >
@@ -277,6 +295,7 @@ function onChange() {
           <div v-if="setsLoading" class="loader"></div>
           <li v-for="s in filteredSets" :key="s.id" class="set" @click="loadSet(s)">
             <ScrollTitle :text="s.name" />
+            <span v-if="s.date && dateBesideName(s.name, s.date)" class="set-date">{{ formatSetDate(s.date) }}</span>
           </li>
           <li v-if="!setsLoading && !filteredSets.length" class="drop-hint">No sets</li>
         </ul>
@@ -322,6 +341,26 @@ function onChange() {
   flex-grow: 1;
   min-width: 0;
   font-weight: 500;
+}
+
+#set-date {
+  flex-shrink: 0;
+  width: 9.5em;
+  padding-right: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+#set-date:invalid {
+  color: var(--text-2);
+}
+
+.set-date {
+  flex-shrink: 0;
+  align-self: center;
+  margin-left: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 #set-song-list {

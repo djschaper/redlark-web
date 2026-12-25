@@ -90,6 +90,7 @@ SET_VIEW = (
     "frontend/src/components/SongList.vue",
     "frontend/src/components/LibrarySelect.vue",
     "frontend/src/stores/set.ts",
+    "frontend/src/lib/setName.ts",
 )
 SONG_VIEW = (
     "frontend/src/components/PreviewPanel.vue",
@@ -230,6 +231,9 @@ def seed(base: str) -> None:
     _ok(c.post(f"/api/libraries/{lib_id}/sets", json={"name": "2026-12-27", "items": items[:3]}))
     last = {"song_id": song_ids[4], "key": SONGS[4][2]}
     _ok(c.post(f"/api/libraries/{lib_id}/sets", json={"name": "Easter ideas", "items": [last]}))
+    # A set renamed from its date: the list shows the date beside it.
+    christmas = {"name": "Christmas Eve candlelight", "date": "2026-12-24", "items": [items[0], items[2]]}
+    _ok(c.post(f"/api/libraries/{lib_id}/sets", json=christmas))
     set_id = _ok(c.post(f"/api/libraries/{lib_id}/sets", json={"name": SET_NAME, "items": items}))["id"]
     for email, name, role in MEMBERS:
         _ok(
@@ -308,6 +312,12 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 header_menu(page, base, label, mobile, snap)
             if want("set"):
                 page.goto(f"{base}/sets")
+                page.locator("#set-list li.set", has_text=SET_NAME).wait_for()
+                snap(
+                    page.locator("#set"),
+                    f"{label}-set-list.png",
+                    "Set list: newest date first, dates beside renamed sets",
+                )
                 page.locator("#set-list li.set", has_text=SET_NAME).click()
                 page.locator("#set-song-list li.song").first.wait_for()
                 page.locator("#team .member").first.wait_for()

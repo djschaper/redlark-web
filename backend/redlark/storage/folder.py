@@ -34,7 +34,7 @@ from .attachments import (
     receive,
     unique_name,
 )
-from .base import NotFound, SetSummary, SongSummary
+from .base import NotFound, SetSummary, SongSummary, set_date, sort_sets, with_date
 
 SONGS_SUB_FOLDER = "Songs"
 SETS_SUB_FOLDER = "Sets"
@@ -229,9 +229,19 @@ class FolderStore:
     def list_sets(self) -> list[SetSummary]:
         if not self.sets_dir.is_dir():
             return []
-        out = [SetSummary(e.name, e.name, _mtime_iso(Path(e.path), e.stat())) for e in _entries(self.sets_dir)]
-        out.sort(key=lambda s: s.name, reverse=True)
-        return out
+        out = []
+        for e in _entries(self.sets_dir):
+            path, st = Path(e.path), e.stat()
+            try:
+                stored = self._parsed_set(path, st).date
+            except (OSError, SyntaxError):  # unreadable or not XML: still listed, dated by its name
+                stored = ""
+            d = set_date(e.name, stored)
+            out.append(SetSummary(e.name, e.name, _mtime_iso(path, st), d.isoformat() if d else ""))
+        return sort_sets(out)
+
+    def _parsed_set(self, path: Path, st: os.stat_result) -> SongSet:
+        return self._cached(path, lambda p: parse_set_xml(p.read_bytes(), p.name), st)
 
     def get_set(self, set_id: str) -> SongSet:
         path = self.sets_dir / set_id
@@ -241,7 +251,7 @@ class FolderStore:
             raise NotFound(set_id) from None
         if path.parent != self.sets_dir or "." in path.name or not stat.S_ISREG(st.st_mode):
             raise NotFound(set_id)
-        song_set: SongSet = copy.deepcopy(self._cached(path, lambda p: parse_set_xml(p.read_bytes(), p.name), st))
+        song_set: SongSet = with_date(copy.deepcopy(self._parsed_set(path, st)))
         song_set.last_modified = _mtime_iso(path, st)
         names = {e.name for e in _entries(self.songs_dir)} if self.songs_dir.is_dir() else set()
         for item in song_set.items:
@@ -251,6 +261,7 @@ class FolderStore:
     def save_set(self, song_set: SongSet, set_id: str | None = None, *, keep_timestamp: bool = False) -> str:
         self._check_writable()
         self.sets_dir.mkdir(parents=True, exist_ok=True)
+        with_date(song_set)
         new_id = safe_filename(song_set.name)
         for item in song_set.items:
             if item.song_id:

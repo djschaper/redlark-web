@@ -95,6 +95,8 @@ class SetRow(Base):
     library_id: Mapped[str] = mapped_column(ForeignKey("libraries.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(255), index=True)
     last_modified: Mapped[str] = mapped_column(String(40), default="")
+    # The day the set is for (YYYY-MM-DD), or "" for an old set with none. The name defaults to it.
+    set_date: Mapped[str] = mapped_column(String(10), default="", server_default="")
 
     items: Mapped[list[SetItemRow]] = relationship(
         back_populates="set", cascade="all, delete-orphan", order_by="SetItemRow.position"

@@ -85,7 +85,9 @@ class RemoteStore:
     def manifest(self) -> tuple[list[SongSummary], list[SetSummary]]:
         data = self._get("/manifest")
         self.attachments = list(data.get("attachments", []))
-        return [SongSummary(**s) for s in data["songs"]], [SetSummary(**s) for s in data["sets"]]
+        set_fields = ("id", "name", "last_modified")
+        sets = [SetSummary(**{k: s[k] for k in set_fields if k in s}) for s in data["sets"]]
+        return [SongSummary(**s) for s in data["songs"]], sets
 
     def get_song(self, song_id: str) -> Song:
         return Song(**self._get(f"/songs/{song_id}"))
@@ -98,7 +100,10 @@ class RemoteStore:
     def get_set(self, set_id: str) -> SongSet:
         data = self._get(f"/sets/{set_id}")
         return SongSet(
-            name=data["name"], last_modified=data["last_modified"], items=[SetItem(**i) for i in data["items"]]
+            name=data["name"],
+            last_modified=data["last_modified"],
+            items=[SetItem(**i) for i in data["items"]],
+            date=data.get("date", ""),  # "" from a server that doesn't keep set dates yet
         )
 
     def save_set(self, song_set: SongSet) -> str:
