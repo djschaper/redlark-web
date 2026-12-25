@@ -379,7 +379,7 @@ def header_menu(page, base: str, label: str, mobile: bool, snap) -> None:
     page.locator("#profile-icon").tap()
     page.wait_for_timeout(300)
     if not page.locator("#profile.open").count():
-        page.locator("#profile-icon").tap()
+        page.locator("#profile-icon").dispatch_event("mouseenter")
     page.locator("#profile-menu-options").wait_for()
     snap(page, f"{label}-header-menu.png", "The top bar's menu on a phone, which lists the other pages")
 
