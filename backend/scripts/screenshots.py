@@ -110,6 +110,12 @@ COLORS = (
 SETTINGS_PAGE = ("frontend/src/views/SettingsView.vue",)
 TEAMS_PAGE = ("frontend/src/views/OrgView.vue",)
 LIBRARY_PAGE = ("frontend/src/views/LibraryView.vue", "frontend/src/components/LibrarySelect.vue")
+# Libraries page, with Import / Export at the bottom; also pictures a big import, to show its list scrolling.
+LIBRARIES_PAGE = (
+    "frontend/src/views/LibrariesView.vue",
+    "frontend/src/components/ImportExport.vue",
+    "frontend/src/components/LibrarySelect.vue",
+)
 REPORTS_PAGE = (
     "frontend/src/components/LibrarySelect.vue",
     "frontend/src/views/ReportsView.vue",
@@ -134,6 +140,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "settings": SETTINGS_PAGE,
     "teams": TEAMS_PAGE,
     "library": LIBRARY_PAGE,
+    "libraries": LIBRARIES_PAGE,
     "reports": REPORTS_PAGE,
 }
 
@@ -348,7 +355,15 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                     snap(page, f"{label}-team-editor.png", "Editing a team (desktop)", full=True)
             if not mobile and want("library"):
                 page.goto(f"{base}/library")
-                snap(page, f"{label}-library.png", "Library page: who can use this library (desktop)", full=True)
+                snap(
+                    page,
+                    f"{label}-library.png",
+                    "Who can use a library, opened from the Libraries page (desktop)",
+                    full=True,
+                )
+
+            if want("libraries"):
+                libraries_page(page, base, label, mobile, snap)
 
             if not want("reports"):
                 ctx.close()
@@ -366,6 +381,30 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             ctx.close()
         browser.close()
     return shots
+
+
+IMPORT_COUNT = 30
+
+
+def libraries_page(page, base: str, label: str, mobile: bool, snap) -> None:
+    """The Libraries page with Import / Export, then a big import checked (its list scrolls in a box)."""
+    page.goto(f"{base}/libraries")
+    section = page.locator("section.import-export")
+    section.locator(".export-list li").first.wait_for()
+    snap(page, f"{label}-libraries.png", f"Libraries page, with Import / Export at the bottom ({label})", full=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = []
+        for i in range(1, IMPORT_COUNT + 1):
+            path = Path(tmp) / f"hymn-{i:02d}.cho"
+            path.write_text(f"{{title: Sample hymn {i}}}\n[G]Praise the [C]Lord, [D]sing a new [G]song\n")
+            paths.append(str(path))
+        section.locator("input[type=file]:not([webkitdirectory])").set_input_files(paths)
+        section.locator(".import-items").wait_for()
+    snap(
+        section,
+        f"{label}-import-preview.png",
+        f"Importing {IMPORT_COUNT} files: the list scrolls in its box, with Import right below it ({label})",
+    )
 
 
 def header_menu(page, base: str, label: str, mobile: bool, snap) -> None:

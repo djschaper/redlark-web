@@ -1,7 +1,9 @@
 <script setup lang="ts">
-// Libraries: rename one (owners and admins), pick the one that opens first, and choose what this
-// device keeps of each for use with no signal.
+// Libraries: rename one (owners and admins), pick the one that opens first, choose what this
+// device keeps of each for use with no signal, and import into or export from one.
 import { computed, onMounted, reactive } from 'vue'
+import { useRouter } from 'vue-router'
+import ImportExport from '../components/ImportExport.vue'
 import { api } from '../lib/api'
 import { installDialogOpen, installed } from '../lib/install'
 import { formatBytes } from '../lib/offline'
@@ -10,6 +12,7 @@ import { useAppStore } from '../stores/app'
 import { useOfflineStore, type OfflineMode } from '../stores/offline'
 
 const app = useAppStore()
+const router = useRouter()
 const offline = useOfflineStore()
 const showOffline = computed(() => !app.isLocal && offline.supported)
 
@@ -57,6 +60,12 @@ const savedAt = computed(() => (offline.saved ? new Date(offline.saved.at).toLoc
 const storageText = computed(() =>
   offline.storage && offline.storage.usage ? `Redlark uses ${formatBytes(offline.storage.usage)} on this device.` : '',
 )
+// Who can use a library is on its own page, which works on the open library.
+function openAccess(id: string) {
+  app.libraryId = id
+  router.push('/library')
+}
+
 const openInstall = () => (installDialogOpen.value = true)
 
 async function clearOffline() {
@@ -97,6 +106,7 @@ onMounted(() => offline.loadStorage())
           <span class="chip">{{ ROLE_TEXT[lib.role] ?? lib.role }}</span>
         </div>
         <div v-if="lib.org_name" class="muted library-org">{{ lib.org_name }}</div>
+        <a v-if="!app.isLocal" href="/library" class="library-access" @click.prevent="openAccess(lib.id)">Who can use it</a>
 
         <label v-if="app.libraries.length > 1" class="row library-default">
           <input type="radio" name="default-library" :checked="defaultId === lib.id" @change="setDefault(lib.id)" />
@@ -124,6 +134,8 @@ onMounted(() => offline.loadStorage())
         <input type="radio" name="default-library" :checked="!defaultId" @change="setDefault('')" />
         Open the library I used last
       </label>
+
+      <ImportExport v-if="app.libraries.length" />
 
       <template v-if="showOffline">
         <h3>This device</h3>
@@ -189,6 +201,11 @@ onMounted(() => offline.loadStorage())
 .library-org {
   font-size: 13px;
   margin-top: -6px;
+}
+
+.library-access {
+  font-size: 13px;
+  align-self: flex-start;
 }
 
 .library-default {
