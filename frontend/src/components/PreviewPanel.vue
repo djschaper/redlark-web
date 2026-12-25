@@ -425,8 +425,12 @@ function edit() {
   position: static;
 }
 
-#preview-window.is-fullscreen .song-sheet:not(.fit) {
+/* Fit sets its own size on the song content, so this only enlarges its title, key and tempo. */
+#preview-window.is-fullscreen .song-sheet {
   font-size: 1.2em;
+}
+
+#preview-window.is-fullscreen .song-sheet:not(.fit) {
   padding: 12px 24px;
 }
 

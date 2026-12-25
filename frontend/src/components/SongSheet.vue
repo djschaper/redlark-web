@@ -46,6 +46,8 @@ async function measure() {
 }
 
 // Fit layout: measure once at a reference size, plan columns and scale, then check and shrink if needed.
+// Only the song content (lyrics, chords, section labels) is resized; the title, key, tempo, capo
+// and footer keep their standard size, and the content gets the space left between them.
 const REF_PX = 16
 const fitPx = ref(0)
 const fitBox = ref({ height: 0, content: 0 })
@@ -80,12 +82,12 @@ async function measureFit() {
     width: s.offsetWidth + (parseFloat(getComputedStyle(s).marginLeft) || 0),
     height: outerHeight(s),
   }))
-  const header = outerHeight(el.querySelector('.song-details'))
-  const footer = outerHeight(el.querySelector('.song-footer'))
+  // The header and footer don't scale, so the song content gets whatever height they leave.
+  const fixed = outerHeight(el.querySelector('.song-details')) + outerHeight(el.querySelector('.song-footer'))
   const gap = parseFloat(getComputedStyle(content).columnGap) || REF_PX * 2
   const width = content.clientWidth
-  const height = boxHeight - padY
-  const plan = planFit({ blocks, header, footer, gap, width, height, minScale: 0.3, maxScale: 3 })
+  const height = Math.max(1, boxHeight - padY - fixed)
+  const plan = planFit({ blocks, header: 0, footer: 0, gap, width, height, minScale: 0.3, maxScale: 3 })
   measuring.value = false
 
   // Fonts don't scale exactly linearly, so render, check for overflow, and step down until it fits.
@@ -93,7 +95,7 @@ async function measureFit() {
   // slightly taller than planned doesn't push the song into an extra column.
   let scale = plan.scale
   for (let i = 0; i < 12; i++) {
-    const remaining = Math.floor(height - (header + footer) * scale) - 1
+    const remaining = Math.floor(height) - 1
     const cap = Math.ceil(plan.columnHeight * scale * (1.02 + 0.03 * i)) + 2
     fitPx.value = Math.round(REF_PX * scale * 100) / 100
     fitBox.value = { height: boxHeight, content: Math.max(1, Math.min(remaining, cap)) }
@@ -105,14 +107,13 @@ async function measureFit() {
   }
 }
 
-const fitStyle = computed(() =>
-  props.fit && fitPx.value
-    ? { fontSize: `${fitPx.value}px`, height: `${fitBox.value.height}px` }
-    : {},
-)
-const contentStyle = computed(() =>
-  props.fit && !measuring.value && fitBox.value.content ? { height: `${fitBox.value.content}px` } : {},
-)
+const fitStyle = computed(() => (props.fit && fitPx.value ? { height: `${fitBox.value.height}px` } : {}))
+const contentStyle = computed(() => {
+  if (!props.fit || !fitPx.value) return {}
+  const style: Record<string, string> = { fontSize: `${fitPx.value}px` }
+  if (!measuring.value && fitBox.value.content) style.height = `${fitBox.value.content}px`
+  return style
+})
 
 onMounted(() => {
   measure()
@@ -338,30 +339,17 @@ function hasChords(line: { segments: Segment[] }): boolean {
   break-inside: avoid;
 }
 
-/* Fit layout: everything in em so it scales with the font size SongSheet picks; sections fill
-   columns top to bottom and never wrap their lines. */
+/* Fit layout: SongSheet sets the font size on .song-content only, so the title, key, tempo,
+   capo and footer keep their standard size. Inside the content everything is in em so it scales
+   with that font size; sections fill columns top to bottom and never wrap their lines. */
 .song-sheet.fit {
   overflow: hidden;
 }
 
-.song-sheet.fit .song-name {
-  font-size: 1.5em;
-}
-
-.song-sheet.fit .song-author,
-.song-sheet.fit .song-tempo,
 .song-sheet.fit .section-title,
 .song-sheet.fit .comment,
 .song-sheet.fit .comment-line {
   font-size: 0.8125em;
-}
-
-.song-sheet.fit .song-key {
-  font-size: 1em;
-}
-
-.song-sheet.fit .key-tempo {
-  min-width: 10em;
 }
 
 .song-sheet.fit .song-content {
@@ -398,11 +386,6 @@ function hasChords(line: { segments: Segment[] }): boolean {
 
 .song-sheet.fit .lyric-only {
   white-space: pre;
-}
-
-.song-sheet.fit .song-footer {
-  font-size: 0.5625em;
-  margin-top: 1em;
 }
 
 @media (max-width: 600px) {

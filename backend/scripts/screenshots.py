@@ -5,11 +5,14 @@ people and teams, then captures each screen with Playwright's Chromium. The fron
 built first (``npm run build`` in frontend/).
 
     uv run playwright install chromium
-    uv run python scripts/screenshots.py OUT_DIR [--changed FILE] [--seed-only]
+    uv run python scripts/screenshots.py OUT_DIR [--changed FILE] [--pr-body FILE] [--seed-only]
 
 ``--changed FILE`` takes a list of changed paths (one per line, from the repository root) and
 captures only the screens that show one of them, so a pull request gets pictures of what it
 changed and not the whole app. Without it, every screen is captured.
+``--pr-body FILE`` takes the pull request's description. A line in it such as
+``Screens: header, fit`` captures just those screens (names in SCREENS below), for a change to a
+shared file that would otherwise picture screens that look the same as before.
 ``--seed-only`` starts the app and loads the sample data without a browser (to check the data).
 Writes OUT_DIR/*.png and OUT_DIR/index.md (one line per picture: file name and caption).
 """
@@ -85,6 +88,7 @@ SET_VIEW = (
     "frontend/src/components/SetPanel.vue",
     "frontend/src/components/TeamPanel.vue",
     "frontend/src/components/SongList.vue",
+    "frontend/src/components/LibrarySelect.vue",
     "frontend/src/stores/set.ts",
 )
 SONG_VIEW = (
@@ -105,8 +109,9 @@ COLORS = (
 )
 SETTINGS_PAGE = ("frontend/src/views/SettingsView.vue",)
 TEAMS_PAGE = ("frontend/src/views/OrgView.vue",)
-LIBRARY_PAGE = ("frontend/src/views/LibraryView.vue",)
+LIBRARY_PAGE = ("frontend/src/views/LibraryView.vue", "frontend/src/components/LibrarySelect.vue")
 REPORTS_PAGE = (
+    "frontend/src/components/LibrarySelect.vue",
     "frontend/src/views/ReportsView.vue",
     "frontend/src/components/UsageReport.vue",
     "frontend/src/lib/reports.ts",
@@ -115,15 +120,48 @@ REPORTS_PAGE = (
 )
 
 
+HEADER = ("frontend/src/components/NavHeader.vue",)
+
+# Each group of pictures by name, with the files it shows. "song" is the standard layout and Fit;
+# "fit" is Fit alone, picked only by name, for a change that leaves the standard layout as it was.
+SCREENS: dict[str, tuple[str, ...]] = {
+    "header": HEADER,
+    "set": SET_VIEW,
+    "swipe": SONG_VIEW,
+    "song": SONG_VIEW,
+    "fit": (),
+    "colors": COLORS,
+    "settings": SETTINGS_PAGE,
+    "teams": TEAMS_PAGE,
+    "library": LIBRARY_PAGE,
+    "reports": REPORTS_PAGE,
+}
+
+
 def _covers(sources: tuple[str, ...], path: str) -> bool:
     return any(path == s or (s.endswith("/") and path.startswith(s)) for s in sources)
 
 
-def screen_filter(changed: list[str] | None):
-    """A test for which screens to capture: all of them, or those showing a changed file."""
+def screens_named(pr_body: str) -> set[str] | None:
+    """The screen names on a "Screens:" line of a pull request description, if it has one."""
+    for line in pr_body.splitlines():
+        head, sep, rest = line.strip().strip("*_").partition(":")
+        if sep and head.strip().strip("*_").lower() == "screens":
+            names = {n.strip().strip("`*_ ").lower() for n in rest.split(",")}
+            names = {n for n in names if n in SCREENS}
+            if names:
+                return names
+    return None
+
+
+def screen_filter(changed: list[str] | None, named: set[str] | None = None):
+    """A test, by screen name, for which screens to capture: the named ones, all of them, or those
+    showing a changed file."""
+    if named:
+        return lambda name: name in named
     if changed is None or any(_covers(EVERY_SCREEN, p) for p in changed):
-        return lambda sources: True
-    return lambda sources: any(_covers(sources, p) for p in changed)
+        return lambda name: name != "fit"  # "song" already has the Fit pictures
+    return lambda name: any(_covers(SCREENS[name], p) for p in changed)
 
 
 def _free_port() -> int:
@@ -200,6 +238,8 @@ def seed(base: str) -> None:
                 json={"email": email, "name": name, "role": role, "password": PASSWORD},
             )
         )
+    # A second library, so the pictures show the library picker on the pages that have one.
+    _ok(c.post("/api/libraries", json={"name": "Youth ministry", "org_id": org_id or ""}))
     if not org_id:  # a version of Redlark without organizations
         return
     _ok(c.patch(f"/api/orgs/{org_id}", json={"name": "Grace Church"}))
@@ -230,8 +270,7 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
     from playwright.sync_api import Locator, sync_playwright
 
     shots: list[tuple[str, str]] = []
-    screens = (SET_VIEW, SONG_VIEW, COLORS, SETTINGS_PAGE, TEAMS_PAGE, LIBRARY_PAGE, REPORTS_PAGE)
-    if not any(want(s) for s in screens):
+    if not any(want(name) for name in SCREENS):
         return shots
 
     def snap(target, name: str, caption: str, full: bool = False) -> None:
@@ -265,7 +304,9 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             page.keyboard.press("Enter")
             page.wait_for_url(lambda u: "/login" not in u)
 
-            if want(SET_VIEW):
+            if want("header"):
+                header_menu(page, base, label, mobile, snap)
+            if want("set"):
                 page.goto(f"{base}/sets")
                 page.locator("#set-list li.set", has_text=SET_NAME).click()
                 page.locator("#set-song-list li.song").first.wait_for()
@@ -275,25 +316,29 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 else:
                     snap(page, f"{label}-set-team.png", "Songs, the open set and its Team panel (desktop)")
 
-            if mobile and want(SONG_VIEW):
+            if mobile and want("swipe"):
                 swipe_through_set(ctx, page, base, label, snap)
-            if want(SONG_VIEW):
-                song_layouts(page, base, label, mobile, snap)
-            if not mobile and want(COLORS):
+            if want("song") or want("fit"):
+                song_layouts(page, base, label, mobile, snap, standard=want("song"))
+            if not mobile and want("colors"):
                 color_themes(page, base, label, snap)
-            if mobile and want(COLORS):
+            if mobile and want("colors"):
                 page.evaluate("localStorage.setItem('redlark.colors', JSON.stringify({ theme: 'red' }))")
                 page.goto(f"{base}/sets")
                 page.locator("#set-list li.set", has_text=SET_NAME).click()
                 page.locator("#set-song-list li.song").first.wait_for()
                 snap(page, f"{label}-theme-red.png", "The Red theme on a phone: header, tab count and buttons")
                 page.evaluate("localStorage.removeItem('redlark.colors')")
-            if not mobile and want(SETTINGS_PAGE):
+            if not mobile and want("settings"):
                 page.goto(f"{base}/settings")
                 page.get_by_text("Chord color", exact=True).wait_for()
-                snap(page.locator(".panel").first, f"{label}-settings.png", "Settings page (desktop)")
+                snap(
+                    page.locator(".form-page"),
+                    f"{label}-settings.png",
+                    "Settings page, with your name at the top (desktop)",
+                )
 
-            if want(TEAMS_PAGE):
+            if want("teams"):
                 page.goto(f"{base}/org")
                 page.get_by_text("Sunday band").first.wait_for()
                 snap(page, f"{label}-teams-page.png", f"Teams page: teams, people and members ({label})", full=True)
@@ -301,11 +346,11 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                     page.get_by_role("button", name="Edit").first.click()
                     page.locator(".team-editor").wait_for()
                     snap(page, f"{label}-team-editor.png", "Editing a team (desktop)", full=True)
-            if not mobile and want(LIBRARY_PAGE):
+            if not mobile and want("library"):
                 page.goto(f"{base}/library")
                 snap(page, f"{label}-library.png", "Library page: who can use this library (desktop)", full=True)
 
-            if not want(REPORTS_PAGE):
+            if not want("reports"):
                 ctx.close()
                 continue
             # Song usage report on the Reports page.
@@ -323,15 +368,36 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
     return shots
 
 
-def song_layouts(page, base: str, label: str, mobile: bool, snap) -> None:
+def header_menu(page, base: str, label: str, mobile: bool, snap) -> None:
+    """The top bar on a computer; on a phone, the top bar's menu, which holds the other pages."""
+    page.goto(f"{base}/")
+    page.locator("#header").wait_for()
+    if not mobile:
+        snap(page.locator("#header"), f"{label}-header.png", "Top bar with the page tabs (desktop)")
+        return
+    # A tap also counts as the pointer arriving, which opens the menu, so the tap itself can close it again.
+    page.locator("#profile-icon").tap()
+    page.wait_for_timeout(300)
+    if not page.locator("#profile.open").count():
+        page.locator("#profile-icon").dispatch_event("mouseenter")
+    page.locator("#profile-menu-options").wait_for()
+    snap(page, f"{label}-header-menu.png", "The top bar's menu on a phone, which lists the other pages")
+
+
+def song_layouts(page, base: str, label: str, mobile: bool, snap, standard: bool = True) -> None:
     """The first song of the set in the standard layout, then with Fit on (and in Lyrics on a computer)."""
     page.goto(f"{base}/sets")
     page.locator("#set-list li.set", has_text=SET_NAME).click()
     page.locator("#set-song-list li.song").first.locator(".song-title-container").click()
     page.locator("#preview-window .song-sheet").wait_for()
     target = page if mobile else page.locator("#preview")
-    snap(target, f"{label}-song-standard.png", f"Song preview, standard layout ({label})")
-    page.locator(".song-toolbar").get_by_role("button", name="Fit", exact=True).click()
+    fit_button = page.locator(".song-toolbar").get_by_role("button", name="Fit", exact=True)
+    if page.locator(".song-sheet.fit").count():  # the last layout used is remembered
+        fit_button.click()
+        page.locator(".song-sheet:not(.fit)").wait_for()
+    if standard:
+        snap(target, f"{label}-song-standard.png", f"Song preview, standard layout ({label})")
+    fit_button.click()
     page.locator(".song-sheet.fit").wait_for()
     snap(target, f"{label}-song-fit.png", f"Song preview with Fit on: the whole song at once ({label})")
     if not mobile:
@@ -348,6 +414,7 @@ def open_first_song(page, base: str) -> None:
 
 def color_themes(page, base: str, label: str, snap) -> None:
     """The Red theme in light and dark, custom colors with a custom chord color, and a printed page."""
+
     def use(theme: str, colors: dict, chord: str = "accent", chord_custom: str = "") -> None:
         page.evaluate(
             """([theme, colors, chord, custom]) => {
@@ -456,11 +523,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Screenshots of Redlark for pull request review.")
     parser.add_argument("out")
     parser.add_argument("--changed", help="file listing the changed paths, one per line")
+    parser.add_argument("--pr-body", help="file with the pull request description (for a Screens: line)")
     parser.add_argument("--seed-only", action="store_true")
     opts = parser.parse_args()
     changed = None
     if opts.changed:
         changed = [line.strip() for line in Path(opts.changed).read_text().splitlines() if line.strip()]
+    named = screens_named(Path(opts.pr_body).read_text()) if opts.pr_body else None
     out = Path(opts.out)
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
@@ -470,7 +539,7 @@ def main() -> None:
             if opts.seed_only:
                 print(f"Seeded {base}")
                 return
-            shots = capture(base, out, screen_filter(changed))
+            shots = capture(base, out, screen_filter(changed, named))
         finally:
             proc.terminate()
             proc.wait(timeout=10)

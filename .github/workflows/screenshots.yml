@@ -2,7 +2,9 @@ name: Screenshots
 
 # Takes screenshots of Redlark with sample data on every pull request, so the change can be looked
 # at without running it. Only the screens that show a file the pull request changes are captured
-# (see the lists at the top of backend/scripts/screenshots.py); a manual run captures them all.
+# (see the lists at the top of backend/scripts/screenshots.py), or the ones a "Screens:" line in
+# the pull request's description names; a manual run captures them all. The description is read
+# when the pull request is opened or pushed to, so after editing that line, push to re-run.
 # The pictures are kept as a download on this run's page and, for pull requests from this
 # repository, posted in one comment on the pull request (stored on the pr-screenshots branch,
 # which is never merged).
@@ -39,12 +41,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-        run: gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+          # A "Screens: header, fit" line in the description picks the screens by name instead.
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename' > "$RUNNER_TEMP/changed.txt"
+          printf '%s\n' "$PR_BODY" > "$RUNNER_TEMP/pr-body.txt"
       - name: Take screenshots
         working-directory: backend
         run: |
           changed=()
-          if [ -f "$RUNNER_TEMP/changed.txt" ]; then changed=(--changed "$RUNNER_TEMP/changed.txt"); fi
+          if [ -f "$RUNNER_TEMP/changed.txt" ]; then changed=(--changed "$RUNNER_TEMP/changed.txt" --pr-body "$RUNNER_TEMP/pr-body.txt"); fi
           uv run python scripts/screenshots.py "$RUNNER_TEMP/shots" "${changed[@]}"
       - uses: actions/upload-artifact@v4
         with:
