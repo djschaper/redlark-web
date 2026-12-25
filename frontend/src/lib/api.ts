@@ -150,6 +150,7 @@ export const api = {
   signup: (data: { email: string; password: string; name: string; library_name: string }) =>
     request<{ user: AppInfo['user'] }>('POST', '/api/auth/signup', data),
   logout: () => request<void>('POST', '/api/auth/logout'),
+  updateMe: (data: { name: string }) => request<{ user: AppInfo['user'] }>('PATCH', '/api/auth/me', data),
 
   libraries: () => request<LibraryInfo[]>('GET', '/api/libraries'),
   createLibrary: (data: { name: string; kind?: string; path?: string; set_song_path?: string }) =>

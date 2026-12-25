@@ -34,21 +34,11 @@ function go(path: string) {
 
     <nav id="nav" aria-label="Main">
       <RouterLink class="menu-button" to="/" exact-active-class="active">Songs</RouterLink>
-      <RouterLink class="menu-button" to="/sets" active-class="active">Sets</RouterLink>
       <RouterLink class="menu-button" to="/org" active-class="active">Teams</RouterLink>
       <RouterLink class="menu-button" to="/reports" active-class="active">Reports</RouterLink>
     </nav>
 
     <div class="header-right">
-      <select
-        v-if="app.libraries.length > 1"
-        class="library-select"
-        v-model="app.libraryId"
-        title="Library"
-        aria-label="Library"
-      >
-        <option v-for="lib in app.libraries" :key="lib.id" :value="lib.id">{{ lib.name }}</option>
-      </select>
       <div id="profile" :class="{ open: menuOpen }" @mouseleave="menuOpen = false">
         <button
           id="profile-icon"
@@ -63,7 +53,6 @@ function go(path: string) {
         <div id="profile-menu">
           <div id="profile-menu-options" class="menu-popover">
             <div v-if="app.user" class="profile-name">{{ app.user.name || app.user.email }}</div>
-            <button class="mobile-only" @click="go('/sets')"><Icon name="list" />Sets</button>
             <button class="mobile-only" @click="go('/org')"><Icon name="users" />Teams</button>
             <button class="mobile-only" @click="go('/reports')"><Icon name="chartSimple" />Reports</button>
             <button id="libraries-button" @click="go('/libraries')"><Icon name="bookOpen" />Libraries</button>
@@ -149,22 +138,6 @@ function go(path: string) {
   align-items: center;
   gap: 8px;
   justify-content: flex-end;
-}
-
-.library-select {
-  height: 34px;
-  background: transparent;
-  color: var(--header-text);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: var(--radius);
-  padding: 0 8px;
-  max-width: 200px;
-  cursor: pointer;
-}
-
-.library-select option {
-  color: #17202b;
-  background: #ffffff;
 }
 
 #profile {
@@ -256,9 +229,6 @@ function go(path: string) {
   #page-title {
     flex: 1;
     font-size: 17px;
-  }
-  .library-select {
-    max-width: 150px;
   }
   .mobile-only {
     display: flex !important;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
+import LibrarySelect from '../components/LibrarySelect.vue'
 import { api, saveBlob, type ImportPreview, type ImportResult } from '../lib/api'
 import type { ExportFormat, ViewMode } from '../lib/types'
 import { useAppStore } from '../stores/app'
@@ -167,6 +168,7 @@ async function exportSelected(all: boolean) {
         <span class="spacer"></span>
         <button v-if="!app.isLocal" class="btn secondary" @click="newOnlineLibrary"><Icon name="plus" /> New library</button>
       </h2>
+      <LibrarySelect class="page-library" />
 
       <template v-if="!app.isLocal">
         <h3>Who can use this library</h3>

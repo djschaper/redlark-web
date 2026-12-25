@@ -20,6 +20,23 @@ const printing = computed({ get: () => printChords.value, set: (v: PrintChords) 
 
 const settings = ref<LocalSettings | null>(null)
 
+// Your name, as other people see it on teams and in libraries (hosted app only).
+const myName = ref(app.user?.name ?? '')
+const savingName = ref(false)
+async function saveName() {
+  savingName.value = true
+  try {
+    const { user } = await api.updateMe({ name: myName.value })
+    if (app.info && user) app.info.user = user
+    myName.value = user?.name ?? myName.value
+    app.notify('Name saved')
+  } catch (e) {
+    app.fail(e)
+  } finally {
+    savingName.value = false
+  }
+}
+
 // New local library form
 const newName = ref('')
 const newKind = ref<'folder' | 'sqlite'>('folder')
@@ -167,6 +184,18 @@ async function openWebsite() {
 
 <template>
   <div class="form-page">
+    <div v-if="!app.isLocal && app.user" class="panel account-panel">
+      <h2>Your account</h2>
+      <form class="field" @submit.prevent="saveName">
+        <label class="label" for="my-name">Name</label>
+        <div class="row">
+          <input id="my-name" v-model="myName" class="text-input" type="text" maxlength="255" autocomplete="name" required />
+          <button class="btn" type="submit" :disabled="savingName || !myName.trim() || myName.trim() === app.user.name">Save name</button>
+        </div>
+        <small class="muted">Shown to other people on teams, in set rosters and in libraries. You sign in as
+          {{ app.user.email }}.</small>
+      </form>
+    </div>
     <div class="panel">
       <h2>Settings</h2>
 
@@ -337,6 +366,11 @@ async function openWebsite() {
 </template>
 
 <style>
+.account-panel #my-name {
+  flex: 1;
+  max-width: 320px;
+}
+
 .text-input.path {
   min-width: 260px;
   flex: 1;

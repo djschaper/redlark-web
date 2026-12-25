@@ -10,7 +10,8 @@ export interface FitBlock {
 export interface FitInput {
   /** Song sections, in order, at the reference font size. */
   blocks: FitBlock[]
-  /** Height of the title block and the footer at the reference font size. */
+  /** Height of a title block and footer that scale with the text, at the reference font size.
+   *  Pass 0 for parts that keep a fixed size, and leave them out of `height` instead. */
   header: number
   footer: number
   /** Gap between columns at the reference font size. */

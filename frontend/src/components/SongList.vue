@@ -7,6 +7,7 @@ import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
 import { useSetStore, type SetEntry } from '../stores/set'
 import Icon from './Icon.vue'
+import LibrarySelect from './LibrarySelect.vue'
 import ScrollTitle from './ScrollTitle.vue'
 import TagChips from './TagChips.vue'
 
@@ -94,6 +95,7 @@ function toEntry(song: SongSummary): SetEntry {
         <Icon name="plus" />
       </button>
     </h2>
+    <LibrarySelect class="songs-library" />
     <div id="song-searchbox-container">
       <Icon name="search" class="search-icon" />
       <input id="song-searchbox" v-model="search" type="search" placeholder="Search songs" aria-label="Search songs"
@@ -151,6 +153,10 @@ function toEntry(song: SongSummary): SetEntry {
 #songs {
   width: 300px;
   min-width: 300px;
+}
+
+.songs-library {
+  margin: 0 0 8px 4px;
 }
 
 #song-searchbox-container {

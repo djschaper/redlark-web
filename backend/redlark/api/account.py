@@ -121,6 +121,26 @@ def logout(request: Request, response: Response, ctx: AppContext = Depends(get_c
     response.delete_cookie(SESSION_COOKIE)
 
 
+class MePatch(BaseModel):
+    name: str = Field(max_length=255)
+
+
+@router.patch("/auth/me")
+def update_me(data: MePatch, ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)):
+    """Change your own account details. For now, the name other people see on teams and in libraries."""
+    _server_only(ctx)
+    assert ctx.sessions and user
+    name = " ".join(data.name.split())
+    if not name:
+        raise HTTPException(400, "Your name can't be empty")
+    with ctx.sessions() as db:
+        me = db.get(User, user.id)
+        assert me is not None
+        me.name = name
+        db.commit()
+        return {"user": _user_out(me)}
+
+
 # ---------------------------------------------------------------- libraries
 
 
