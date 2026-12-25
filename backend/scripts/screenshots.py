@@ -290,7 +290,7 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 page.evaluate("localStorage.removeItem('redlark.colors')")
             if not mobile and want(SETTINGS_PAGE):
                 page.goto(f"{base}/settings")
-                page.get_by_text("Chord color").wait_for()
+                page.get_by_text("Chord color", exact=True).wait_for()
                 snap(page.locator(".panel").first, f"{label}-settings.png", "Settings page (desktop)")
 
             if want(TEAMS_PAGE):
