@@ -152,6 +152,17 @@ def delete_song(song_id: str, access: LibraryAccess = Depends(editable_library))
         raise _not_found(exc)
 
 
+# A "#rrggbb" color, or nothing.
+HEX_COLOR = r"^(#[0-9a-fA-F]{6})?$"
+
+
+def _chord_colors(light: str, dark: str) -> tuple[str, str] | None:
+    """Chord colors for an export, light and dark (dark falls back to light), or None for the default."""
+    if not light:
+        return None
+    return light.lower(), (dark or light).lower()
+
+
 @router.get("/songs/{song_id}/export")
 def export_one_song(
     song_id: str,
@@ -159,11 +170,18 @@ def export_one_song(
     key: str = "",
     mode: Literal["chords", "lyrics"] = "chords",
     highlight_chords: bool = False,
+    chord_color: str = Query("", pattern=HEX_COLOR),
+    chord_color_dark: str = Query("", pattern=HEX_COLOR),
     access: LibraryAccess = Depends(library_access),
 ):
     try:
         f = export_songs(
-            access.store, [ExportItem(song_id, key)], format, mode=mode, highlight_chords=highlight_chords
+            access.store,
+            [ExportItem(song_id, key)],
+            format,
+            mode=mode,
+            highlight_chords=highlight_chords,
+            chord_colors=_chord_colors(chord_color, chord_color_dark),
         )
         return _file_response(f)
     except NotFound as exc:
@@ -292,6 +310,9 @@ class ExportRequest(BaseModel):
     numbered: bool = False
     print_layout: bool = False  # HTML: lay out for printing (no toolbar), used by the Print buttons
     highlight_chords: bool = False  # PDF/HTML: chords in Redlark blue (the app's Chord color setting)
+    # PDF/HTML: chords in these colors (light, dark) instead, from the app's Colors and Chord color
+    chord_color: str = Field("", pattern=HEX_COLOR)
+    chord_color_dark: str = Field("", pattern=HEX_COLOR)
 
 
 @router.post("/export")
@@ -310,6 +331,7 @@ def export(req: ExportRequest, access: LibraryAccess = Depends(library_access)):
                     name=req.name or "Library",
                     print_layout=req.print_layout,
                     highlight_chords=req.highlight_chords,
+                    chord_colors=_chord_colors(req.chord_color, req.chord_color_dark),
                 )
             else:
                 f = export_library(store, req.format, name=req.name or "Library")
@@ -322,6 +344,7 @@ def export(req: ExportRequest, access: LibraryAccess = Depends(library_access)):
                 combine=req.combine,
                 print_layout=req.print_layout,
                 highlight_chords=req.highlight_chords,
+                chord_colors=_chord_colors(req.chord_color, req.chord_color_dark),
             )
         elif req.items:
             items = [ExportItem(i.song_id, i.key) for i in req.items]
@@ -338,6 +361,7 @@ def export(req: ExportRequest, access: LibraryAccess = Depends(library_access)):
                     numbered=req.numbered,
                     print_layout=req.print_layout,
                     highlight_chords=req.highlight_chords,
+                    chord_colors=_chord_colors(req.chord_color, req.chord_color_dark),
                 )
         else:
             raise HTTPException(400, "Nothing selected to export")

@@ -1,11 +1,22 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { api, type LocalSettings, type SyncPreview } from '../lib/api'
 import type { LibraryInfo } from '../lib/types'
 import { desktop } from '../lib/desktop'
+import { chordColor, customChord, printChords, type ChordColor, type PrintChords } from '../lib/chordColor'
+import { colorTheme, customAccent, customHeader, palette, pickTheme, PRESETS } from '../lib/colors'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
+
+// Colors and Chord color take effect at once and are kept on this device (lib/colors.ts).
+const themeId = computed(() => colorTheme.value)
+const current = computed(() => palette.value)
+const accentPick = computed({ get: () => current.value.accent, set: (v: string) => (customAccent.value = v) })
+const headerPick = computed({ get: () => current.value.header, set: (v: string) => (customHeader.value = v) })
+const chord = computed({ get: () => chordColor.value, set: (v: ChordColor) => (chordColor.value = v) })
+const chordPick = computed({ get: () => customChord.value, set: (v: string) => (customChord.value = v) })
+const printing = computed({ get: () => printChords.value, set: (v: PrintChords) => (printChords.value = v) })
 
 const settings = ref<LocalSettings | null>(null)
 
@@ -176,12 +187,44 @@ async function openWebsite() {
         </div>
       </div>
       <div class="field">
+        <span class="label" id="colors-label">Colors</span>
+        <div class="swatches" role="group" aria-labelledby="colors-label">
+          <button v-for="p in PRESETS" :key="p.id" type="button" class="swatch" :aria-pressed="themeId === p.id"
+            @click="pickTheme(p.id)">
+            <span class="swatch-chip" :style="{ background: p.header }"><span :style="{ background: p.accent }"></span></span>
+            {{ p.name }}
+          </button>
+          <button type="button" class="swatch" :aria-pressed="themeId === 'custom'" @click="pickTheme('custom')">
+            <span class="swatch-chip" :style="{ background: current.header }"><span :style="{ background: current.accent }"></span></span>
+            Custom
+          </button>
+        </div>
+        <div v-if="themeId === 'custom'" class="row color-picks">
+          <label class="color-pick"><input v-model="accentPick" type="color" /> Accent</label>
+          <label class="color-pick"><input v-model="headerPick" type="color" /> Header bar</label>
+        </div>
+        <small class="muted">The accent is for buttons, links, highlights and chords, and the header color is the bar
+          at the top. Redlark adjusts both for dark mode and keeps text readable. Saved on this device.</small>
+      </div>
+      <div class="field">
         <span class="label" id="chord-color-label">Chord color</span>
         <div class="segmented" role="group" aria-labelledby="chord-color-label">
-          <button type="button" :aria-pressed="app.highlightChords" @click="app.highlightChords = true">Blue</button>
-          <button type="button" :aria-pressed="!app.highlightChords" @click="app.highlightChords = false">Same as lyrics</button>
+          <button type="button" :aria-pressed="chord === 'accent'" @click="chord = 'accent'">Accent</button>
+          <button type="button" :aria-pressed="chord === 'plain'" @click="chord = 'plain'">Same as lyrics</button>
+          <button type="button" :aria-pressed="chord === 'custom'" @click="chord = 'custom'">Custom</button>
         </div>
-        <small class="muted">Chords in songs, printouts, PDFs and exported pages. Saved on this device.</small>
+        <div v-if="chord === 'custom'"><label class="color-pick"><input v-model="chordPick" type="color" /> Chords</label></div>
+        <div class="chord-sample" :class="{ plain: chord === 'plain' }" aria-hidden="true">
+          <div><b>G</b>{{ '\u00a0'.repeat(13) }}<b>D/F#</b>{{ '\u00a0'.repeat(4) }}<b>Em</b></div>
+          <div>Amazing grace, how sweet the sound</div>
+        </div>
+        <span class="label sub-label" id="print-chords-label">Chords in printouts, PDFs and exported pages</span>
+        <div class="segmented" role="group" aria-labelledby="print-chords-label">
+          <button type="button" :aria-pressed="printing === 'black'" @click="printing = 'black'">Black</button>
+          <button type="button" :aria-pressed="printing === 'screen'" @click="printing = 'screen'">Same as screen</button>
+        </div>
+        <small class="muted">Black suits printing in black and white, and the screen keeps its chord color. Saved on this
+          device.</small>
       </div>
       <div class="row"><button class="btn" @click="savePrefs">Save</button></div>
 
@@ -297,6 +340,103 @@ async function openWebsite() {
 .text-input.path {
   min-width: 260px;
   flex: 1;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-h);
+  padding: 4px 12px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.swatch:hover {
+  border-color: var(--border-strong);
+}
+
+.swatch[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  font-weight: 600;
+}
+
+/* The header color, with the accent as a dot in the middle. */
+.swatch-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.swatch-chip span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+.color-picks {
+  margin-top: 8px;
+}
+
+.color-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 16px;
+  margin-top: 8px;
+  cursor: pointer;
+}
+
+.color-pick input[type='color'] {
+  width: 40px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.chord-sample {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--sheet-bg);
+  color: var(--sheet-fg);
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.chord-sample b {
+  color: var(--sheet-chord, var(--accent));
+}
+
+.chord-sample.plain b {
+  color: inherit;
+}
+
+.sub-label {
+  display: block;
+  margin-top: 12px;
 }
 
 .sync-plan {

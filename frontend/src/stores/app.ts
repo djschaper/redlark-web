@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, watchEffect } from 'vue'
 import { api, ApiError } from '../lib/api'
 import { chordColor } from '../lib/chordColor'
+import { applyColors } from '../lib/colors'
 import type { AppInfo, LibraryInfo, SongLayout, SongListMode, SongSummary, Theme, ViewMode } from '../lib/types'
 
 const LS_THEME = 'redlark.theme'
@@ -73,6 +74,9 @@ export const useAppStore = defineStore('app', () => {
   const needsLogin = computed(() => info.value?.mode === 'server' && !info.value.user)
 
   watch(theme, (v) => lsSet(LS_THEME, v))
+  // Settings > Colors: the color theme and chord color on the page. After App.vue's own dark-mode
+  // effect, so the browser bar gets the theme's header color.
+  watchEffect(() => applyColors(dark.value), { flush: 'post' })
   watch(defaultLibraryId, (v) => lsSet(LS_DEFAULT_LIB, v))
   watch(view, (v) => lsSet(LS_VIEW, v))
   watch(layout, (v) => lsSet(LS_LAYOUT, v))

@@ -95,8 +95,9 @@ SONG_VIEW = (
     "frontend/src/lib/fit.ts",
     "frontend/src/stores/preview.ts",
 )
-# Chord color (Settings): the song in dark mode and with plain chords, and a printed page.
-CHORD_COLOR = (
+# Colors and Chord color (Settings): another theme in light and dark, custom colors, a printed page.
+COLORS = (
+    "frontend/src/lib/colors.ts",
     "frontend/src/lib/chordColor.ts",
     "frontend/src/components/SongSheet.vue",
     "frontend/standalone/",
@@ -229,7 +230,7 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
     from playwright.sync_api import Locator, sync_playwright
 
     shots: list[tuple[str, str]] = []
-    screens = (SET_VIEW, SONG_VIEW, CHORD_COLOR, SETTINGS_PAGE, TEAMS_PAGE, LIBRARY_PAGE, REPORTS_PAGE)
+    screens = (SET_VIEW, SONG_VIEW, COLORS, SETTINGS_PAGE, TEAMS_PAGE, LIBRARY_PAGE, REPORTS_PAGE)
     if not any(want(s) for s in screens):
         return shots
 
@@ -278,11 +279,18 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 swipe_through_set(ctx, page, base, label, snap)
             if want(SONG_VIEW):
                 song_layouts(page, base, label, mobile, snap)
-            if not mobile and want(CHORD_COLOR):
-                chord_colors(page, base, label, snap)
+            if not mobile and want(COLORS):
+                color_themes(page, base, label, snap)
+            if mobile and want(COLORS):
+                page.evaluate("localStorage.setItem('redlark.colors', JSON.stringify({ theme: 'red' }))")
+                page.goto(f"{base}/sets")
+                page.locator("#set-list li.set", has_text=SET_NAME).click()
+                page.locator("#set-song-list li.song").first.wait_for()
+                snap(page, f"{label}-theme-red.png", "The Red theme on a phone: header, tab count and buttons")
+                page.evaluate("localStorage.removeItem('redlark.colors')")
             if not mobile and want(SETTINGS_PAGE):
                 page.goto(f"{base}/settings")
-                page.get_by_text("Chord color").wait_for()
+                page.get_by_text("Chord color", exact=True).wait_for()
                 snap(page.locator(".panel").first, f"{label}-settings.png", "Settings page (desktop)")
 
             if want(TEAMS_PAGE):
@@ -338,30 +346,61 @@ def open_first_song(page, base: str) -> None:
     page.locator("#preview-window .song-sheet").wait_for()
 
 
-def chord_colors(page, base: str, label: str, snap) -> None:
-    """Chords in the theme blue in dark mode, chords in the lyrics' colour, and a printed page."""
-    target = page.locator("#preview")
-    page.evaluate("localStorage.setItem('redlark.layout', 'standard'); localStorage.setItem('redlark.view', 'chords')")
-    page.evaluate("localStorage.setItem('redlark.theme', 'dark')")
-    open_first_song(page, base)
-    snap(target, f"{label}-song-dark.png", "Song preview in dark mode, chords in blue (desktop)")
-    page.evaluate("localStorage.setItem('redlark.theme', 'light'); localStorage.setItem('redlark.chordColor', 'plain')")
-    open_first_song(page, base)
-    snap(target, f"{label}-song-plain-chords.png", "Chord color set to Same as lyrics (desktop)")
-    page.evaluate("localStorage.removeItem('redlark.chordColor')")
+def color_themes(page, base: str, label: str, snap) -> None:
+    """The Red theme in light and dark, custom colors with a custom chord color, and a printed page."""
+    def use(theme: str, colors: dict, chord: str = "accent", chord_custom: str = "") -> None:
+        page.evaluate(
+            """([theme, colors, chord, custom]) => {
+                localStorage.setItem('redlark.layout', 'standard')
+                localStorage.setItem('redlark.view', 'chords')
+                localStorage.setItem('redlark.theme', theme)
+                localStorage.setItem('redlark.colors', JSON.stringify(colors))
+                localStorage.setItem('redlark.chordColor', chord)
+                if (custom) localStorage.setItem('redlark.chordCustom', custom)
+            }""",
+            [theme, colors, chord, chord_custom],
+        )
 
-    # What Print and PDF use: the set's print document, rendered for paper.
+    custom = {"theme": "custom", "accent": "#7b3fa0", "header": "#2b2233"}
+    use("light", {"theme": "red"})
+    open_first_song(page, base)
+    snap(page, f"{label}-theme-red.png", "Colors set to Red: header, buttons and chords (desktop)")
+    use("dark", {"theme": "red"})
+    open_first_song(page, base)
+    snap(page, f"{label}-theme-red-dark.png", "The Red theme in dark mode (desktop)")
+    use("light", custom, "custom", "#d35400")
+    open_first_song(page, base)
+    snap(page, f"{label}-theme-custom.png", "Custom colors: purple accent, dark plum header, orange chords (desktop)")
+    page.goto(f"{base}/settings")
+    page.get_by_text("Header bar").wait_for()
+    fields = page.locator(".panel .field").filter(has=page.locator("#colors-label, #chord-color-label"))
+    snap(fields.first, f"{label}-settings-colors.png", "Settings > Colors with Custom picked (desktop)")
+    snap(fields.nth(1), f"{label}-settings-chord-color.png", "Settings > Chord color with Custom picked (desktop)")
+    page.evaluate(
+        "['redlark.theme', 'redlark.colors', 'redlark.chordColor', 'redlark.chordCustom']"
+        ".forEach((k) => localStorage.removeItem(k))"
+    )
+
+    # What Print and PDF use with the Red theme and chords set to Same as screen (Black is the
+    # default and looks as before): the set's print document, rendered for paper.
     lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
     sets = page.request.get(f"{base}/api/libraries/{lib_id}/sets").json()
     set_id = next(s["id"] for s in sets if s["name"] == SET_NAME)
-    body = {"format": "html", "set_id": set_id, "print_layout": True, "highlight_chords": True}
+    body = {
+        "format": "html",
+        "set_id": set_id,
+        "print_layout": True,
+        "highlight_chords": True,
+        "chord_color": "#b8323f",  # the Red theme's accent in light mode (lib/colors.ts)
+        "chord_color_dark": "#d68489",
+    }
     doc = page.request.post(f"{base}/api/libraries/{lib_id}/export", data=body).text()
     printed = page.context.new_page()
     printed.set_viewport_size({"width": 816, "height": 1056})  # Letter at 96 px per inch
     printed.emulate_media(media="print")
     printed.set_content(doc, wait_until="load")
     printed.wait_for_function("window.__REDLARK_READY__ === true")
-    snap(printed, f"{label}-print-chords.png", "Printed page and PDF, chords in blue (first page)")
+    snap(printed, f"{label}-print-theme-chords.png", "Printed page and PDF, Red theme, chords set to Same as screen")
     printed.close()
 
 

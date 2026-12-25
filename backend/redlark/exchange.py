@@ -65,10 +65,16 @@ def _render_doc(
     mode: Mode,
     print_mode: bool,
     highlight_chords: bool = False,
+    chord_colors: tuple[str, str] | None = None,
 ) -> str:
     payloads = [song_payload(store.get_song(i.song_id), i.song_id, i.key or None) for i in items]
     return build_document(
-        payloads, title=title, mode=mode, print_mode=print_mode, highlight_chords=highlight_chords
+        payloads,
+        title=title,
+        mode=mode,
+        print_mode=print_mode,
+        highlight_chords=highlight_chords,
+        chord_colors=chord_colors,
     )
 
 
@@ -83,10 +89,12 @@ def export_songs(
     numbered: bool = False,
     print_layout: bool = False,
     highlight_chords: bool = False,
+    chord_colors: tuple[str, str] | None = None,
 ) -> ExportFile:
     """Export one or many songs. Many songs become a zip unless ``combine`` (PDF/HTML/text only).
 
-    ``highlight_chords`` shows chords in Redlark blue in PDF and HTML.
+    ``highlight_chords`` shows chords in Redlark blue in PDF and HTML, or in ``chord_colors``
+    (light, dark) when given.
     """
     from .render.pdf import html_to_pdf
 
@@ -104,7 +112,13 @@ def export_songs(
     if fmt in ("pdf", "html") and (single or combine):
         title = store.get_song(items[0].song_id).title if single else name
         doc = _render_doc(
-            store, items, title, mode, print_mode=(fmt == "pdf" or print_layout), highlight_chords=highlight_chords
+            store,
+            items,
+            title,
+            mode,
+            print_mode=(fmt == "pdf" or print_layout),
+            highlight_chords=highlight_chords,
+            chord_colors=chord_colors,
         )
         if single:
             song = store.get_song(items[0].song_id)
@@ -130,10 +144,10 @@ def export_songs(
         elif fmt == "text":
             files.append((base + ".txt", song_to_lyrics_text(song).encode("utf-8")))
         elif fmt == "html":
-            doc = _render_doc(store, [item], song.title, mode, False, highlight_chords)
+            doc = _render_doc(store, [item], song.title, mode, False, highlight_chords, chord_colors)
             files.append((base + lyrics_tag + ".html", doc.encode("utf-8")))
         elif fmt == "pdf":
-            doc = _render_doc(store, [item], song.title, mode, True, highlight_chords)
+            doc = _render_doc(store, [item], song.title, mode, True, highlight_chords, chord_colors)
             files.append((base + _key_suffix(song, item.key) + lyrics_tag + ".pdf", html_to_pdf(doc)))
         else:
             raise ValueError(f"Unknown format: {fmt}")
@@ -154,6 +168,7 @@ def export_set(
     combine: bool = True,
     print_layout: bool = False,
     highlight_chords: bool = False,
+    chord_colors: tuple[str, str] | None = None,
 ) -> ExportFile:
     items = [ExportItem(i.song_id, i.key) for i in song_set.items if i.song_id]
     if fmt == "opensong":
@@ -172,6 +187,7 @@ def export_set(
         numbered=True,
         print_layout=print_layout,
         highlight_chords=highlight_chords,
+        chord_colors=chord_colors,
     )
 
 
