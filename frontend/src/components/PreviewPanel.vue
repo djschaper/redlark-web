@@ -39,7 +39,13 @@ watch(
   () => preview.song?.id,
   () => (showSheet.value = false),
 )
-const fileUrl = (a: Attachment) => api.attachmentUrl(app.libraryId, a.id)
+// The library the song is in. A song found by searching all libraries can be in another one:
+// it can be viewed, printed and exported here, but it's edited from its own library.
+const songLibrary = computed(() => preview.libraryId || app.libraryId)
+const otherLibrary = computed(() =>
+  songLibrary.value === app.libraryId ? null : (app.libraries.find((l) => l.id === songLibrary.value) ?? null),
+)
+const fileUrl = (a: Attachment) => api.attachmentUrl(songLibrary.value, a.id)
 
 const info = computed(() => {
   const s = preview.song
@@ -53,7 +59,7 @@ async function doExport(format: ExportFormat) {
   if (!s) return
   busy.value = true
   try {
-    saveBlob(await api.exportSong(app.libraryId, s.id, format, preview.key, app.view))
+    saveBlob(await api.exportSong(songLibrary.value, s.id, format, preview.key, app.view))
   } catch (e) {
     app.fail(e)
   } finally {
@@ -65,7 +71,7 @@ async function doPrint() {
   const s = preview.song
   if (!s) return
   try {
-    const html = await api.exportText(app.libraryId, {
+    const html = await api.exportText(songLibrary.value, {
       format: 'html',
       mode: app.view,
       items: [{ song_id: s.id, key: preview.key }],
@@ -251,7 +257,7 @@ function edit() {
           :dark="app.dark"
           :mode="app.view"
           :youtube-url="preview.song.youtube_url"
-          :can-edit="app.canEdit"
+          :can-edit="app.canEdit && !otherLibrary"
           :fullscreen="fs.active.value"
           :has-sheet-music="pdfFiles.length > 0"
           :sheet-music="showSheet && pdfFiles.length > 0"
@@ -267,6 +273,9 @@ function edit() {
           @edit="edit"
           @fullscreen="fs.toggle"
         />
+        <p v-if="otherLibrary && !fs.active.value" class="preview-library">
+          <Icon name="bookOpen" /> In the {{ otherLibrary.name }} library
+        </p>
         <TagChips
           v-if="!fs.active.value && preview.song.tags?.length"
           class="preview-tags"
@@ -335,6 +344,16 @@ function edit() {
 
 .preview-tags {
   padding: 8px 12px 0;
+}
+
+.preview-library {
+  margin: 0;
+  padding: 8px 12px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
 }
 
 .sheet-scroll {

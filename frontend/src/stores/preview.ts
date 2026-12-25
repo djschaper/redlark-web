@@ -11,25 +11,30 @@ export const usePreviewStore = defineStore('preview', () => {
   const key = ref('')
   const loading = ref(false)
   const setUid = ref<number | null>(null) // set entry being previewed, if any
+  // The library the shown song is in: the open one, unless the song came from searching all libraries.
+  const libraryId = ref('')
   const cache = new Map<string, SongPayload>()
   let token = 0
 
-  async function fetchSong(songId: string, force = false): Promise<SongPayload> {
+  async function fetchSong(songId: string, force = false, libId = ''): Promise<SongPayload> {
     const app = useAppStore()
-    const cacheKey = `${app.libraryId}/${songId}`
+    const lib = libId || app.libraryId
+    const cacheKey = `${lib}/${songId}`
     if (!force && cache.has(cacheKey)) return cache.get(cacheKey)!
-    const data = await api.song(app.libraryId, songId)
+    const data = await api.song(lib, songId)
     cache.set(cacheKey, data)
     return data
   }
 
-  async function show(songId: string, opts: { key?: string; setUid?: number | null } = {}) {
+  async function show(songId: string, opts: { key?: string; setUid?: number | null; libraryId?: string } = {}) {
     const my = ++token
     loading.value = true
     try {
-      const data = await fetchSong(songId)
+      const lib = opts.libraryId || useAppStore().libraryId
+      const data = await fetchSong(songId, false, lib)
       if (my !== token) return
       song.value = data
+      libraryId.value = lib
       key.value = opts.key || data.key
       setUid.value = opts.setUid ?? null
     } catch (e) {
@@ -50,6 +55,7 @@ export const usePreviewStore = defineStore('preview', () => {
     cache.set(`${app.libraryId}/${data.id}`, data)
     if (song.value?.id === data.id || !song.value) {
       song.value = data
+      libraryId.value = app.libraryId
       key.value = data.key
     }
   }
@@ -60,5 +66,5 @@ export const usePreviewStore = defineStore('preview', () => {
     if (songId && song.value?.id === songId) song.value = null
   }
 
-  return { song, key, loading, setUid, fetchSong, show, changeKey, replace, forget }
+  return { song, key, loading, setUid, libraryId, fetchSong, show, changeKey, replace, forget }
 })
