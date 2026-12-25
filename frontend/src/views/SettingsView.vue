@@ -220,11 +220,11 @@ async function openWebsite() {
         </div>
         <span class="label sub-label" id="print-chords-label">Chords in printouts, PDFs and exported pages</span>
         <div class="segmented" role="group" aria-labelledby="print-chords-label">
-          <button type="button" :aria-pressed="printing === 'screen'" @click="printing = 'screen'">Same as screen</button>
           <button type="button" :aria-pressed="printing === 'black'" @click="printing = 'black'">Black</button>
+          <button type="button" :aria-pressed="printing === 'screen'" @click="printing = 'screen'">Same as screen</button>
         </div>
-        <small class="muted">Black is handy when you print in black and white, and the screen keeps its chord color.
-          Saved on this device.</small>
+        <small class="muted">Black suits printing in black and white, and the screen keeps its chord color. Saved on this
+          device.</small>
       </div>
       <div class="row"><button class="btn" @click="savePrefs">Save</button></div>
 

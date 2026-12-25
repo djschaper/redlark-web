@@ -4,7 +4,7 @@ import { ref, watch } from 'vue'
  * Chord colour in the song sheet, chosen in Settings and kept on this device: 'accent' shows chords
  * in the theme color (the default, Redlark blue unless Settings picks another theme), 'plain' in the
  * same colour as the lyrics, and 'custom' in a colour the user picks (customChord). It applies to the
- * song preview and, unless printChords is 'black', to what Redlark prints and exports (see
+ * song preview and, when printChords is 'screen', to what Redlark prints and exports (see
  * SongSheet.vue, lib/colors.ts and the export calls in api.ts).
  */
 export type ChordColor = 'accent' | 'plain' | 'custom'
@@ -13,7 +13,7 @@ const LS_KEY = 'redlark.chordColor'
 const LS_CUSTOM = 'redlark.chordCustom'
 const LS_PRINT = 'redlark.printChords'
 
-/** Chords in printouts, PDFs and exported pages: as on screen, or black (for black-and-white printing). */
+/** Chords in printouts, PDFs and exported pages: black (the default, for black-and-white printing) or as on screen. */
 export type PrintChords = 'screen' | 'black'
 
 /** The colour Custom starts with, before the user picks one. */
@@ -47,7 +47,8 @@ function storedCustom(): string {
 
 export const chordColor = ref<ChordColor>(stored())
 export const customChord = ref<string>(storedCustom())
-export const printChords = ref<PrintChords>(get(LS_PRINT) === 'black' ? 'black' : 'screen')
+// Black unless the user picks Same as screen: most printing is black and white.
+export const printChords = ref<PrintChords>(get(LS_PRINT) === 'screen' ? 'screen' : 'black')
 
 watch(chordColor, (v) => set(LS_KEY, v))
 watch(customChord, (v) => set(LS_CUSTOM, v))

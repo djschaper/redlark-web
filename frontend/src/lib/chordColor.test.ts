@@ -24,15 +24,15 @@ describe('chord color', () => {
     expect(customChord.value).toBe(DEFAULT_CUSTOM_CHORD)
   })
 
-  it('can print and export black chords while the screen stays colored', () => {
-    expect(printChords.value).toBe('screen')
-    expect(highlightChordsInExports()).toBe(true)
-    printChords.value = 'black'
+  it('prints and exports black chords by default while the screen stays colored', () => {
+    expect(printChords.value).toBe('black')
     expect(highlightChords()).toBe(true)
     expect(highlightChordsInExports()).toBe(false)
     printChords.value = 'screen'
+    expect(highlightChordsInExports()).toBe(true)
     chordColor.value = 'plain'
     expect(highlightChordsInExports()).toBe(false)
     chordColor.value = 'accent'
+    printChords.value = 'black'
   })
 })

@@ -381,7 +381,8 @@ def color_themes(page, base: str, label: str, snap) -> None:
         ".forEach((k) => localStorage.removeItem(k))"
     )
 
-    # What Print and PDF use with the Red theme: the set's print document, rendered for paper.
+    # What Print and PDF use with the Red theme and chords set to Same as screen (Black is the
+    # default and looks as before): the set's print document, rendered for paper.
     lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
     sets = page.request.get(f"{base}/api/libraries/{lib_id}/sets").json()
     set_id = next(s["id"] for s in sets if s["name"] == SET_NAME)
@@ -399,7 +400,7 @@ def color_themes(page, base: str, label: str, snap) -> None:
     printed.emulate_media(media="print")
     printed.set_content(doc, wait_until="load")
     printed.wait_for_function("window.__REDLARK_READY__ === true")
-    snap(printed, f"{label}-print-theme-chords.png", "Printed page and PDF with the Red theme: chords in red")
+    snap(printed, f"{label}-print-theme-chords.png", "Printed page and PDF, Red theme, chords set to Same as screen")
     printed.close()
 
 
