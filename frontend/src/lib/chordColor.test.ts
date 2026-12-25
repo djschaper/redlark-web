@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { chordColor, customChord, DEFAULT_CUSTOM_CHORD, highlightChords } from './chordColor'
+import {
+  chordColor,
+  customChord,
+  DEFAULT_CUSTOM_CHORD,
+  highlightChords,
+  highlightChordsInExports,
+  printChords,
+} from './chordColor'
 
 describe('chord color', () => {
   it('highlights chords in the theme color unless set to plain', () => {
@@ -15,5 +22,17 @@ describe('chord color', () => {
 
   it('starts Custom from a default colour', () => {
     expect(customChord.value).toBe(DEFAULT_CUSTOM_CHORD)
+  })
+
+  it('can print and export black chords while the screen stays colored', () => {
+    expect(printChords.value).toBe('screen')
+    expect(highlightChordsInExports()).toBe(true)
+    printChords.value = 'black'
+    expect(highlightChords()).toBe(true)
+    expect(highlightChordsInExports()).toBe(false)
+    printChords.value = 'screen'
+    chordColor.value = 'plain'
+    expect(highlightChordsInExports()).toBe(false)
+    chordColor.value = 'accent'
   })
 })

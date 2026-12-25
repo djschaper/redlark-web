@@ -4,13 +4,17 @@ import { ref, watch } from 'vue'
  * Chord colour in the song sheet, chosen in Settings and kept on this device: 'accent' shows chords
  * in the theme color (the default, Redlark blue unless Settings picks another theme), 'plain' in the
  * same colour as the lyrics, and 'custom' in a colour the user picks (customChord). It applies to the
- * song preview and to what Redlark prints and exports (see SongSheet.vue, lib/colors.ts and the
- * export calls in api.ts).
+ * song preview and, unless printChords is 'black', to what Redlark prints and exports (see
+ * SongSheet.vue, lib/colors.ts and the export calls in api.ts).
  */
 export type ChordColor = 'accent' | 'plain' | 'custom'
 
 const LS_KEY = 'redlark.chordColor'
 const LS_CUSTOM = 'redlark.chordCustom'
+const LS_PRINT = 'redlark.printChords'
+
+/** Chords in printouts, PDFs and exported pages: as on screen, or black (for black-and-white printing). */
+export type PrintChords = 'screen' | 'black'
 
 /** The colour Custom starts with, before the user picks one. */
 export const DEFAULT_CUSTOM_CHORD = '#c0392b'
@@ -43,11 +47,18 @@ function storedCustom(): string {
 
 export const chordColor = ref<ChordColor>(stored())
 export const customChord = ref<string>(storedCustom())
+export const printChords = ref<PrintChords>(get(LS_PRINT) === 'black' ? 'black' : 'screen')
 
 watch(chordColor, (v) => set(LS_KEY, v))
 watch(customChord, (v) => set(LS_CUSTOM, v))
+watch(printChords, (v) => set(LS_PRINT, v))
 
 /** Whether chords are drawn in a highlight colour (the theme's or the user's own). */
 export function highlightChords(): boolean {
   return chordColor.value !== 'plain'
+}
+
+/** Whether printouts, PDFs and exported pages draw chords in a highlight colour. */
+export function highlightChordsInExports(): boolean {
+  return highlightChords() && printChords.value !== 'black'
 }

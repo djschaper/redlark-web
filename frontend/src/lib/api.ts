@@ -17,7 +17,7 @@ import type {
   Theme,
   ViewMode,
 } from './types'
-import { highlightChords } from './chordColor'
+import { highlightChordsInExports } from './chordColor'
 import { exportChordColors } from './colors'
 import { FROM_DEVICE_HEADER, SOURCE_EVENT } from './offline'
 
@@ -131,9 +131,9 @@ async function download(method: string, url: string, body?: unknown): Promise<Do
   return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1]) : 'download' }
 }
 
-/** Settings > Chord color and Colors, for printouts, PDFs and exported pages. */
+/** Settings > Chord color and Colors, for printouts, PDFs and exported pages (black when set so). */
 function chordOptions(): { highlight_chords: boolean; chord_color?: string; chord_color_dark?: string } {
-  const on = highlightChords()
+  const on = highlightChordsInExports()
   const colors = on ? exportChordColors() : null
   return colors ? { highlight_chords: on, chord_color: colors[0], chord_color_dark: colors[1] } : { highlight_chords: on }
 }

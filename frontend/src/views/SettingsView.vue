@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api, type LocalSettings, type SyncPreview } from '../lib/api'
 import type { LibraryInfo } from '../lib/types'
 import { desktop } from '../lib/desktop'
-import { chordColor, customChord, type ChordColor } from '../lib/chordColor'
+import { chordColor, customChord, printChords, type ChordColor, type PrintChords } from '../lib/chordColor'
 import { colorTheme, customAccent, customHeader, palette, pickTheme, PRESETS } from '../lib/colors'
 import { useAppStore } from '../stores/app'
 
@@ -16,6 +16,7 @@ const accentPick = computed({ get: () => current.value.accent, set: (v: string) 
 const headerPick = computed({ get: () => current.value.header, set: (v: string) => (customHeader.value = v) })
 const chord = computed({ get: () => chordColor.value, set: (v: ChordColor) => (chordColor.value = v) })
 const chordPick = computed({ get: () => customChord.value, set: (v: string) => (customChord.value = v) })
+const printing = computed({ get: () => printChords.value, set: (v: PrintChords) => (printChords.value = v) })
 
 const settings = ref<LocalSettings | null>(null)
 
@@ -217,7 +218,13 @@ async function openWebsite() {
           <div><b>G</b>{{ '\u00a0'.repeat(13) }}<b>D/F#</b>{{ '\u00a0'.repeat(4) }}<b>Em</b></div>
           <div>Amazing grace, how sweet the sound</div>
         </div>
-        <small class="muted">Chords in songs, printouts, PDFs and exported pages. Saved on this device.</small>
+        <span class="label sub-label" id="print-chords-label">Chords in printouts, PDFs and exported pages</span>
+        <div class="segmented" role="group" aria-labelledby="print-chords-label">
+          <button type="button" :aria-pressed="printing === 'screen'" @click="printing = 'screen'">Same as screen</button>
+          <button type="button" :aria-pressed="printing === 'black'" @click="printing = 'black'">Black</button>
+        </div>
+        <small class="muted">Black is handy when you print in black and white, and the screen keeps its chord color.
+          Saved on this device.</small>
       </div>
       <div class="row"><button class="btn" @click="savePrefs">Save</button></div>
 
@@ -425,6 +432,11 @@ async function openWebsite() {
 
 .chord-sample.plain b {
   color: inherit;
+}
+
+.sub-label {
+  display: block;
+  margin-top: 12px;
 }
 
 .sync-plan {
