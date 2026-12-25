@@ -375,10 +375,13 @@ def header_menu(page, base: str, label: str, mobile: bool, snap) -> None:
     if not mobile:
         snap(page.locator("#header"), f"{label}-header.png", "Top bar with the page tabs (desktop)")
         return
-    page.locator("#profile-icon").click()
+    # A tap also counts as the pointer arriving, which opens the menu, so the tap itself can close it again.
+    page.locator("#profile-icon").tap()
+    page.wait_for_timeout(300)
+    if not page.locator("#profile.open").count():
+        page.locator("#profile-icon").tap()
     page.locator("#profile-menu-options").wait_for()
     snap(page, f"{label}-header-menu.png", "The top bar's menu on a phone, which lists the other pages")
-    page.locator("#profile-icon").click()
 
 
 def song_layouts(page, base: str, label: str, mobile: bool, snap, standard: bool = True) -> None:
