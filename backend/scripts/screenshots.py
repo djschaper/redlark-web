@@ -575,8 +575,7 @@ def mixed_set(page, base: str, label: str, mobile: bool, snap, song: str, day: s
     items = page.request.get(f"{base}/api/libraries/{lib_id}/sets/{saved['id']}").json()["items"]
     if not all(i["song_id"] for i in items) or len(items) != 2:
         raise SystemExit(f"The saved set lost a song: {items}")
-    picker.select_option(label="Grace Church")
-    page.goto(f"{base}/")
+    page.goto(f"{base}/")  # a fresh page starts on one library again
 
 
 def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:
