@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Which library a page works on. Shown only on pages about one library (Songs, Reports,
-// Import / Export), and only when there's more than one to pick from.
+// Which library a page works on. Shown only where a page works on one library (Songs, Reports,
+// Import / Export on the Libraries page, who can use a library), and only when there's more than one.
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()

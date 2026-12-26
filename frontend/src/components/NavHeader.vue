@@ -56,7 +56,6 @@ function go(path: string) {
             <button class="mobile-only" @click="go('/org')"><Icon name="users" />Teams</button>
             <button class="mobile-only" @click="go('/reports')"><Icon name="chartSimple" />Reports</button>
             <button id="libraries-button" @click="go('/libraries')"><Icon name="bookOpen" />Libraries</button>
-            <button @click="go('/library')"><Icon name="upload" />Import / Export</button>
             <button @click="go('/settings')"><Icon name="gear" />Settings</button>
             <button v-if="!app.isLocal && offlineSupported && !installed" id="install-button" @click="openInstall">
               <Icon name="mobileScreen" />Install app
