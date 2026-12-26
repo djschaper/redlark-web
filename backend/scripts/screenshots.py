@@ -118,6 +118,8 @@ REPORTS_PAGE = (
     "backend/redlark/core/usage_report.py",
     "backend/redlark/api/reports.py",
 )
+# The set being built but not saved, kept on the device through a refresh.
+UNSAVED_SET = ("frontend/src/lib/unsavedSet.ts", "frontend/src/stores/set.ts")
 
 
 HEADER = ("frontend/src/components/NavHeader.vue",)
@@ -127,6 +129,7 @@ HEADER = ("frontend/src/components/NavHeader.vue",)
 SCREENS: dict[str, tuple[str, ...]] = {
     "header": HEADER,
     "set": SET_VIEW,
+    "unsaved": UNSAVED_SET,
     "swipe": SONG_VIEW,
     "song": SONG_VIEW,
     "fit": (),
@@ -316,6 +319,9 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 else:
                     snap(page, f"{label}-set-team.png", "Songs, the open set and its Team panel (desktop)")
 
+            if want("unsaved"):
+                unsaved_set(page, base, label, mobile, snap)
+
             if mobile and want("swipe"):
                 swipe_through_set(ctx, page, base, label, snap)
             if want("song") or want("fit"):
@@ -382,6 +388,34 @@ def header_menu(page, base: str, label: str, mobile: bool, snap) -> None:
         page.locator("#profile-icon").dispatch_event("mouseenter")
     page.locator("#profile-menu-options").wait_for()
     snap(page, f"{label}-header-menu.png", "The top bar's menu on a phone, which lists the other pages")
+
+
+def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:
+    """Build a set without saving it, refresh the page, and check it comes back as an unsaved set
+    (and that it wasn't added to the library's saved sets)."""
+    lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
+    saved_before = len(page.request.get(f"{base}/api/libraries/{lib_id}/sets").json())
+    page.goto(f"{base}/")
+    page.evaluate("localStorage.removeItem('redlark.unsavedSet')")
+    page.reload()
+    for title in ("Be Thou My Vision", "Come Thou Fount", "Amazing Grace"):
+        # The + button only shows on hover on a computer, so press it directly.
+        page.locator("#songs li.song", has_text=title).locator("button.add").dispatch_event("click")
+    page.wait_for_timeout(300)
+    page.reload()
+    if mobile:
+        page.locator(".tab-bar").get_by_role("button", name="Set").click()
+    page.locator("#set-song-list li.song").nth(2).wait_for()
+    titles = [t.strip() for t in page.locator("#set-song-list li.song .song-title-container").all_inner_texts()]
+    if titles != ["Be Thou My Vision", "Come Thou Fount", "Amazing Grace"]:
+        raise SystemExit(f"The unsaved set didn't come back after a refresh: {titles}")
+    page.locator("#set .chip.warn", has_text="Unsaved").wait_for()
+    caption = "After a refresh: the set that wasn't saved is still there, marked Unsaved"
+    snap(page, f"{label}-unsaved-set.png", f"{caption} ({label})")
+    if len(page.request.get(f"{base}/api/libraries/{lib_id}/sets").json()) != saved_before:
+        raise SystemExit("Keeping the unsaved set added a saved set")
+    page.evaluate("localStorage.removeItem('redlark.unsavedSet')")
+    page.goto(f"{base}/")
 
 
 def song_layouts(page, base: str, label: str, mobile: bool, snap, standard: bool = True) -> None:
