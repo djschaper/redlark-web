@@ -3,7 +3,7 @@
 import { computed, ref } from 'vue'
 import { keyOptions } from '../lib/chords'
 import type { ExportFormat, ViewMode } from '../lib/types'
-import Icon from './Icon.vue'
+import Icon, { type IconName } from './Icon.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -59,12 +59,16 @@ const showKey = computed(() => props.mode === 'chords' && !!props.songKey)
 const menuOpen = ref(false)
 
 // Tempo, time and capo, for playing: in the Chords view and with the sheet music, like the old sheet header.
+// Icons instead of words to save room: a metronome, the time signature stacked as on a staff, a capo.
 const details = computed(() => {
   if (props.mode !== 'chords' && !props.sheetMusic) return []
-  const items: { label: string; value: string }[] = []
-  if (props.tempo) items.push({ label: 'Tempo', value: props.tempo })
-  if (props.timeSig) items.push({ label: 'Time', value: props.timeSig })
-  if (props.capo) items.push({ label: 'Capo', value: props.capo })
+  const items: { label: string; value: string; icon?: IconName; stack?: [string, string] }[] = []
+  if (props.tempo) items.push({ label: 'Tempo', value: props.tempo, icon: 'metronome' })
+  if (props.timeSig) {
+    const [top, bottom] = props.timeSig.split('/').map((p) => p.trim())
+    items.push({ label: 'Time', value: props.timeSig, stack: top && bottom ? [top, bottom] : undefined })
+  }
+  if (props.capo) items.push({ label: 'Capo', value: props.capo, icon: 'capo' })
   return items
 })
 // Full screen keeps only what's needed to play the song: no action buttons and no "Last set".
@@ -165,12 +169,16 @@ function choose(format: ExportFormat) {
       </div>
     </div>
     <div v-if="details.length || infoText" class="toolbar-info">
-      <dl v-if="details.length" class="song-meta">
-        <div v-for="d in details" :key="d.label" class="song-meta-item">
-          <dt>{{ d.label }}</dt>
-          <dd>{{ d.value }}</dd>
-        </div>
-      </dl>
+      <ul v-if="details.length" class="song-meta">
+        <li v-for="d in details" :key="d.label" class="song-meta-item" :title="`${d.label} ${d.value}`">
+          <span class="visually-hidden">{{ d.label }} {{ d.value }}</span>
+          <span aria-hidden="true" class="song-meta-shown">
+            <Icon v-if="d.icon" :name="d.icon" class="song-meta-icon" />
+            <span v-if="d.stack" class="time-sig"><span>{{ d.stack[0] }}</span><span>{{ d.stack[1] }}</span></span>
+            <template v-else>{{ d.value }}</template>
+          </span>
+        </li>
+      </ul>
       <div v-if="infoText" class="info-text">{{ infoText }}</div>
     </div>
   </div>
@@ -309,26 +317,49 @@ function choose(format: ExportFormat) {
 .song-meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   column-gap: 14px;
   margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .song-meta-item {
   display: flex;
-  align-items: baseline;
-  gap: 5px;
+  align-items: center;
 }
 
-.song-meta dt {
-  font-size: 12px;
-  color: var(--tb-text-2);
-}
-
-.song-meta dd {
-  margin: 0;
+.song-meta-shown {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 15px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+}
+
+.song-meta-icon {
+  color: var(--tb-text-2);
+  font-size: 15px;
+}
+
+/* The time signature as written on a staff: one number over the other. */
+.time-sig {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .info-text {
