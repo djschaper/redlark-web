@@ -89,8 +89,13 @@ function resetSearch() {
   app.songSearchField = 'all'
 }
 
-// A song from another library can be viewed, but a set only holds songs from its own library.
+// With "All libraries", a song can be in another library than the set's. It can still go in the set:
+// saving the set copies it into the set's library.
 const fromOther = (song: Row) => !!song.libraryId && song.libraryId !== app.libraryId
+const libraryTitle = (song: Row) =>
+  fromOther(song)
+    ? `In the ${song.libraryName} library. Saving a set with it copies it into ${app.library?.name ?? 'the set\'s library'}.`
+    : `In the ${song.libraryName} library`
 const rowKey = (song: Row) => `${song.libraryId ?? app.libraryId}/${song.id}`
 const isSelected = (song: Row) =>
   preview.song?.id === song.id && preview.setUid === null && preview.libraryId === (song.libraryId ?? app.libraryId)
@@ -111,7 +116,6 @@ function open(song: Row) {
 }
 
 function addToSet(song: Row) {
-  if (fromOther(song)) return
   set.add(song)
   app.notify(`Added "${song.title}" to the set`)
 }
@@ -119,7 +123,7 @@ function addToSet(song: Row) {
 // Enter in the search box adds the top match, then clears the search for the next one.
 function addTopResult(e: KeyboardEvent) {
   if (e.isComposing || !search.value.trim()) return
-  const top = filtered.value.find((s) => !fromOther(s))
+  const top = filtered.value[0]
   if (!top) return
   addToSet(top)
   search.value = ''
@@ -140,8 +144,8 @@ function previewTopResult(e: KeyboardEvent) {
 
 // Dragging a song into the Set panel clones it into a set entry.
 let uid = 1_000_000
-function toEntry(song: SongSummary): SetEntry {
-  return { uid: uid++, songId: song.id, title: song.title, key: song.key || '' }
+function toEntry(song: Row): SetEntry {
+  return { uid: uid++, songId: song.id, title: song.title, key: song.key || '', libraryId: song.libraryId || app.libraryId }
 }
 </script>
 
@@ -229,8 +233,6 @@ function toEntry(song: SongSummary): SetEntry {
       :clone="toEntry"
       :delay="250"
       :delay-on-touch-only="true"
-      filter=".from-other-library"
-      :prevent-on-filter="false"
     >
       <template #item="{ element: song }">
         <li
@@ -255,9 +257,9 @@ function toEntry(song: SongSummary): SetEntry {
           <span
             v-if="song.libraryName"
             class="song-library"
-            :title="fromOther(song) ? `In the ${song.libraryName} library. Sets hold songs from their own library.` : `In the ${song.libraryName} library`"
+            :title="libraryTitle(song)"
           >{{ song.libraryName }}</span>
-          <button v-if="!fromOther(song)" class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
+          <button class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
         </li>
       </template>
     </draggable>
@@ -470,7 +472,7 @@ function toEntry(song: SongSummary): SetEntry {
   color: var(--accent-text);
 }
 
-/* A song in another library, found by searching all libraries: viewable, but not added to this set. */
+/* The library a song is in, when the list shows all libraries. */
 .song .song-library {
   flex-shrink: 1;
   min-width: 0;

@@ -3,8 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { api } from '../lib/api'
 import { isValidKey } from '../lib/chords'
 import { hasOwnName, nameForDate, savedName } from '../lib/setName'
-import type { Person, SongSummary } from '../lib/types'
-import { readUnsavedSet, unsavedSetFor, writeUnsavedSet } from '../lib/unsavedSet'
+import type { BroughtIn, Person, SongSummary } from '../lib/types'
+import { otherLibrariesIn, readUnsavedSet, unsavedSetFor, writeUnsavedSet, type UnsavedSet } from '../lib/unsavedSet'
 import { useAppStore } from './app'
 
 export interface SetEntry {
@@ -12,6 +12,9 @@ export interface SetEntry {
   songId: string
   title: string
   key: string // '' until chosen
+  // The library the song is in. With "All libraries" a set can take songs from any library; saving
+  // copies the ones from other libraries into the set's library (see the server's _bring_in).
+  libraryId?: string
 }
 
 let nextUid = 1
@@ -57,8 +60,15 @@ export const useSetStore = defineStore('set', () => {
     naming.value = false
   }
 
-  function add(song: SongSummary, key = '') {
-    const entry = { uid: nextUid++, songId: song.id, title: song.title, key: key || song.key || '' }
+  function add(song: SongSummary & { libraryId?: string }, key = '') {
+    const app = useAppStore()
+    const entry: SetEntry = {
+      uid: nextUid++,
+      songId: song.id,
+      title: song.title,
+      key: key || song.key || '',
+      libraryId: song.libraryId || app.libraryId,
+    }
     entries.value.push(entry)
     dirty.value = true
     return entry
@@ -113,7 +123,7 @@ export const useSetStore = defineStore('set', () => {
     const titles = new Map(app.songs.map((s) => [s.id, s.title]))
     entries.value = data.items
       .filter((i) => i.song_id && titles.has(i.song_id))
-      .map((i) => ({ uid: nextUid++, songId: i.song_id!, title: titles.get(i.song_id!)!, key: i.key }))
+      .map((i) => ({ uid: nextUid++, songId: i.song_id!, title: titles.get(i.song_id!)!, key: i.key, libraryId: app.libraryId }))
     const missing = data.items.filter((i) => !i.song_id || !titles.has(i.song_id)).map((i) => i.name)
     name.value = data.name
     date.value = data.date || ''
@@ -141,6 +151,12 @@ export const useSetStore = defineStore('set', () => {
     try {
       const saved = await api.saveSet(app.libraryId, saveName.value, date.value, items())
       name.value = saved.name
+      // Songs from other libraries are now this library's copies: point the entries at them.
+      if (saved.items.length === entries.value.length) {
+        saved.items.forEach((item, i) => {
+          if (item.song_id) Object.assign(entries.value[i], { songId: item.song_id, libraryId: app.libraryId })
+        })
+      }
       if (app.library?.org_id) {
         await api.saveRoster(app.libraryId, saved.id, {
           team_id: rosterTeamId.value,
@@ -148,8 +164,8 @@ export const useSetStore = defineStore('set', () => {
         })
       }
       dirty.value = false
-      app.notify(`Saved set "${saved.name}"`)
-      app.loadSongs() // refresh "last set" dots
+      app.notify(`Saved set "${saved.name}"${broughtInNote(saved.brought_in ?? [])}`)
+      app.loadSongs() // refresh "last set" dots, and list any songs copied in
     } catch (e) {
       app.fail(e)
     } finally {
@@ -157,8 +173,24 @@ export const useSetStore = defineStore('set', () => {
     }
   }
 
+  /** The set's songs for saving or printing; a song from another library says which one. */
   function items() {
-    return entries.value.map((e) => ({ song_id: e.songId, key: e.key }))
+    const app = useAppStore()
+    return entries.value.map((e) =>
+      e.libraryId && e.libraryId !== app.libraryId
+        ? { song_id: e.songId, key: e.key, library_id: e.libraryId }
+        : { song_id: e.songId, key: e.key },
+    )
+  }
+
+  /** " Copied 2 songs from Archive into Worship." after saving, when songs came from other libraries. */
+  function broughtInNote(brought: BroughtIn[]): string {
+    const app = useAppStore()
+    const copied = brought.filter((b) => b.copied)
+    if (!copied.length) return ''
+    const from = [...new Set(copied.map((b) => app.libraries.find((l) => l.id === b.library_id)?.name ?? 'another library'))]
+    const what = copied.length === 1 ? `"${copied[0].title}"` : `${copied.length} songs`
+    return `. Copied ${what} from ${from.join(' and ')} into ${app.library?.name ?? 'this library'}.`
   }
 
   // Keep the unsaved set on this device; drop the copy once it's saved, cleared or replaced by an
@@ -177,7 +209,11 @@ export const useSetStore = defineStore('set', () => {
         name: name.value,
         date: date.value,
         naming: naming.value,
-        entries: entries.value.map((e) => ({ songId: e.songId, key: e.key })),
+        entries: entries.value.map((e) =>
+          e.libraryId && e.libraryId !== app.libraryId
+            ? { songId: e.songId, key: e.key, libraryId: e.libraryId }
+            : { songId: e.songId, key: e.key },
+        ),
         rosterTeamId: rosterTeamId.value,
         roster: roster.value,
       })
@@ -195,20 +231,38 @@ export const useSetStore = defineStore('set', () => {
       restoreDone = true
       const d = readUnsavedSet()
       if (!d || entries.value.length || dirty.value) return
-      const kept = unsavedSetFor(d, lib, app.user?.id ?? null, songs)
-      if (!kept) return
-      entries.value = kept.map((e) => ({ uid: nextUid++, ...e }))
-      name.value = d.name || ''
-      date.value = typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : ''
-      namedFor = date.value
-      naming.value = typeof d.naming === 'boolean' ? d.naming : hasOwnName(name.value, date.value)
-      rosterTeamId.value = d.rosterTeamId ?? null
-      roster.value = Array.isArray(d.roster) ? d.roster : []
-      dirty.value = true
-      app.notify('Brought back your unsaved set')
+      restore(d, lib, songs)
     },
     { immediate: true },
   )
+
+  async function restore(d: UnsavedSet, lib: string, songs: SongSummary[]) {
+    // Songs picked from other libraries need those libraries' song lists to come back.
+    const others: Record<string, SongSummary[]> = {}
+    const libs = otherLibrariesIn(d).filter((id) => app.libraries.some((l) => l.id === id))
+    if (libs.length) {
+      await Promise.all(
+        libs.map((id) =>
+          app.loadLibrarySongs(id).then(
+            (list) => (others[id] = list),
+            () => undefined,
+          ),
+        ),
+      )
+      if (app.libraryId !== lib || entries.value.length || dirty.value) return
+    }
+    const kept = unsavedSetFor(d, lib, app.user?.id ?? null, songs, others)
+    if (!kept) return
+    entries.value = kept.map((e) => ({ uid: nextUid++, libraryId: lib, ...e }))
+    name.value = d.name || ''
+    date.value = typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : ''
+    namedFor = date.value
+    naming.value = typeof d.naming === 'boolean' ? d.naming : hasOwnName(name.value, date.value)
+    rosterTeamId.value = d.rosterTeamId ?? null
+    roster.value = Array.isArray(d.roster) ? d.roster : []
+    dirty.value = true
+    app.notify('Brought back your unsaved set')
+  }
 
   // Signing out removes the unsaved set from this device.
   watch(

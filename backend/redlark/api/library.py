@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import hashlib
 import json
+import uuid as uuidlib
 from typing import Literal
 from urllib.parse import quote
 
@@ -13,10 +15,12 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from ..context import AppContext
 from ..core.chordpro import parse_chordpro
 from ..core.model import SetItem, Song, SongSet
-from ..core.opensong import parse_lyrics, sections_to_lyrics
+from ..core.opensong import parse_lyrics, sections_to_lyrics, stable_uuid
 from ..core.tags import match_existing, tag_counts
+from ..db.models import User
 from ..exchange import (
     ExportFile,
     ExportItem,
@@ -28,8 +32,9 @@ from ..exchange import (
     read_upload,
 )
 from ..render.payload import song_payload
-from ..storage.base import NotFound, recent_sets, song_recency
-from .deps import LibraryAccess, editable_library, library_access
+from ..storage.attachments import AttachmentError
+from ..storage.base import LibraryStore, NotFound, recent_sets, song_recency
+from .deps import LibraryAccess, current_user, editable_library, get_ctx, library_access
 
 router = APIRouter(prefix="/api/libraries/{library_id}", tags=["library"])
 
@@ -195,6 +200,8 @@ def export_one_song(
 class SetItemIn(BaseModel):
     song_id: str
     key: str = ""
+    # The library the song is in, when it's another one (a song picked with "All libraries").
+    library_id: str | None = None
 
 
 class SetIn(BaseModel):
@@ -223,6 +230,92 @@ def _set_from(store, data: SetIn) -> SongSet:
             raise HTTPException(400, f"Unknown song: {i.song_id}")
         items.append(SetItem(name=title, key=i.key, song_id=i.song_id))
     return SongSet(name=data.name.strip(), items=items, date=data.date.isoformat() if data.date else "")
+
+
+def _songs_elsewhere(
+    access: LibraryAccess, ctx: AppContext, user: User | None, items: list[SetItemIn]
+) -> dict[str, tuple[Song, LibraryStore]]:
+    """The songs in ``items`` that are in other libraries, by song id, each with its library's store.
+
+    Each other library must be one this person can open.
+    """
+    stores: dict[str, LibraryStore] = {}
+    out: dict[str, tuple[Song, LibraryStore]] = {}
+    for i in items:
+        lib = i.library_id
+        if not lib or lib == access.id or i.song_id in out:
+            continue
+        if lib not in stores:
+            found = ctx.store_for(lib, user)
+            if found is None:
+                raise HTTPException(404, "Library not found")
+            stores[lib] = found[0]
+        try:
+            out[i.song_id] = (stores[lib].get_song(i.song_id), stores[lib])
+        except NotFound:
+            raise HTTPException(400, f"Unknown song: {i.song_id}")
+    return out
+
+
+def _same_song_id(store: LibraryStore, song: Song) -> str | None:
+    """This library's copy of a song from another library, if it has one: same title and artist."""
+    want = (song.title.strip().lower(), song.author.strip().lower())
+    return next((s.id for s in store.list_songs() if (s.title.strip().lower(), s.author.strip().lower()) == want), None)
+
+
+def _bring_in(access: LibraryAccess, ctx: AppContext, user: User | None, data: SetIn) -> list[dict]:
+    """Point a set's songs from other libraries at this library's copies, copying in the ones it
+    doesn't have yet (with their audio and PDF files), so the saved set only holds its own songs:
+    printing, reports, offline use and desktop sync all keep working as before.
+
+    Returns one entry per song from elsewhere: its title, where it came from, and whether it was
+    copied (False when this library already had it).
+    """
+    elsewhere = _songs_elsewhere(access, ctx, user, data.items)
+    store = access.store
+    done: dict[str, str] = {}
+    out: list[dict] = []
+    for i in data.items:
+        if i.song_id not in elsewhere:
+            continue
+        if i.song_id not in done:
+            song, source = elsewhere[i.song_id]
+            target = _same_song_id(store, song)
+            copied = target is None
+            if target is None:
+                copy = dataclasses.replace(song, extra=dict(song.extra), field_order=list(song.field_order))
+                copy.uuid = copy.uuid or stable_uuid(copy.title)
+                if store.find_song_id(uuid=copy.uuid):
+                    # Another song here has this uuid (same title, another artist): saving under it would
+                    # replace that song, so the copy gets a uuid of its own.
+                    copy.uuid = str(uuidlib.uuid4())
+                target = store.save_song(copy)
+                for a in source.list_attachments(i.song_id):
+                    try:
+                        with source.attachment_path(a.id).open("rb") as f:
+                            store.add_attachment(target, f, a.filename, label=a.label)
+                    except (AttachmentError, NotFound, OSError):
+                        continue  # the song still comes across; that file just stays behind
+            done[i.song_id] = target
+            out.append({"title": song.title, "library_id": i.library_id, "song_id": target, "copied": copied})
+        i.song_id = done[i.song_id]
+        i.library_id = None
+    return out
+
+
+class _WithSongs:
+    """A library's store that also finds some songs from other libraries, to print or export an
+    unsaved set that has them."""
+
+    def __init__(self, store: LibraryStore, songs: dict[str, Song]):
+        self._store = store
+        self._songs = songs
+
+    def get_song(self, song_id: str) -> Song:
+        return self._songs[song_id] if song_id in self._songs else self._store.get_song(song_id)
+
+    def __getattr__(self, name: str):
+        return getattr(self._store, name)
 
 
 @router.get("/sets")
@@ -274,23 +367,39 @@ def offline_bundle(
 
 
 @router.post("/sets", status_code=201)
-def create_set(data: SetIn, access: LibraryAccess = Depends(editable_library)):
-    """Save a set by name (overwrites a set with the same name, like v1)."""
+def create_set(
+    data: SetIn,
+    access: LibraryAccess = Depends(editable_library),
+    ctx: AppContext = Depends(get_ctx),
+    user: User | None = Depends(current_user),
+):
+    """Save a set by name (overwrites a set with the same name, like v1).
+
+    Songs from other libraries are copied into this one first (see _bring_in); ``brought_in`` says which.
+    """
     store = access.store
+    brought = _bring_in(access, ctx, user, data)
     existing = next((s.id for s in store.list_sets() if s.name == data.name.strip()), None)
     new_id = store.save_set(_set_from(store, data), existing)
-    return _set_out(new_id, store.get_set(new_id))
+    return {**_set_out(new_id, store.get_set(new_id)), "brought_in": brought}
 
 
 @router.put("/sets/{set_id}")
-def update_set(set_id: str, data: SetIn, access: LibraryAccess = Depends(editable_library)):
+def update_set(
+    set_id: str,
+    data: SetIn,
+    access: LibraryAccess = Depends(editable_library),
+    ctx: AppContext = Depends(get_ctx),
+    user: User | None = Depends(current_user),
+):
     store = access.store
     try:
         store.get_set(set_id)
     except NotFound as exc:
         raise _not_found(exc)
+    brought = _bring_in(access, ctx, user, data)
     new_id = store.save_set(_set_from(store, data), set_id)
-    return _set_out(new_id, store.get_set(new_id))
+    return {**_set_out(new_id, store.get_set(new_id)), "brought_in": brought}
 
 
 @router.delete("/sets/{set_id}", status_code=204)
@@ -322,8 +431,18 @@ class ExportRequest(BaseModel):
 
 
 @router.post("/export")
-def export(req: ExportRequest, access: LibraryAccess = Depends(library_access)):
+def export(
+    req: ExportRequest,
+    access: LibraryAccess = Depends(library_access),
+    ctx: AppContext = Depends(get_ctx),
+    user: User | None = Depends(current_user),
+):
     store = access.store
+    if req.items:
+        # An unsaved set can hold songs from other libraries ("All libraries"); print them from there.
+        elsewhere = _songs_elsewhere(access, ctx, user, req.items)
+        if elsewhere:
+            store = _WithSongs(store, {sid: song for sid, (song, _src) in elsewhere.items()})
     try:
         if req.all:
             if req.format not in ("opensong", "chordpro"):

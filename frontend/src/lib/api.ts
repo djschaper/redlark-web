@@ -91,10 +91,17 @@ export interface SongInput {
   chordpro?: string | null
 }
 
+/** A song in a set being saved or printed; library_id when it's from another library. */
+export interface SetItemInput {
+  song_id: string
+  key: string
+  library_id?: string
+}
+
 export interface ExportRequest {
   format: ExportFormat
   mode?: ViewMode
-  items?: { song_id: string; key: string }[]
+  items?: SetItemInput[]
   set_id?: string
   all?: boolean
   name?: string
@@ -212,7 +219,7 @@ export const api = {
 
   sets: (libId: string) => request<SetSummary[]>('GET', `${lib(libId)}/sets`),
   set: (libId: string, setId: string) => request<SongSetData>('GET', `${lib(libId)}/sets/${enc(setId)}`),
-  saveSet: (libId: string, name: string, date: string, items: { song_id: string; key: string }[]) =>
+  saveSet: (libId: string, name: string, date: string, items: SetItemInput[]) =>
     request<SongSetData>('POST', `${lib(libId)}/sets`, { name, date, items }),
   deleteSet: (libId: string, setId: string) => request<void>('DELETE', `${lib(libId)}/sets/${enc(setId)}`),
 

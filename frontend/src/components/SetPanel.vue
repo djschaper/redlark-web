@@ -83,13 +83,19 @@ function newSet() {
 
 function previewEntry(e: SetEntry) {
   set.selectedUid = e.uid
-  preview.show(e.songId, { key: e.key, setUid: e.uid })
+  preview.show(e.songId, { key: e.key, setUid: e.uid, libraryId: e.libraryId })
   emit('preview')
 }
 
 function onKey(e: SetEntry, k: string) {
   set.setKey(e.uid, k)
   if (preview.setUid === e.uid) preview.key = k
+}
+
+// A song picked from another library ("All libraries") says which; saving copies it into this one.
+function otherLibrary(e: SetEntry): string {
+  if (!e.libraryId || e.libraryId === app.libraryId) return ''
+  return app.libraries.find((l) => l.id === e.libraryId)?.name ?? 'Another library'
 }
 
 function keysFor(e: SetEntry) {
@@ -171,7 +177,7 @@ async function copyTable() {
     const plain: string[] = ['Order\tSong\tKey']
     for (let i = 0; i < set.entries.length; i++) {
       const e = set.entries[i]
-      const song = await preview.fetchSong(e.songId)
+      const song = await preview.fetchSong(e.songId, false, e.libraryId)
       const order = i === set.entries.length - 1 ? 'R' : String(i + 1)
       const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
       rows.push(
@@ -265,6 +271,11 @@ function onChange() {
               <span class="grip" title="Drag to reorder"><Icon name="grip" /></span>
               <span class="set-num">{{ index + 1 }}</span>
               <ScrollTitle class="song-title-container" :text="e.title" @click="previewEntry(e)" />
+              <span
+                v-if="otherLibrary(e)"
+                class="set-song-library"
+                :title="`From the ${otherLibrary(e)} library. Saving the set copies it into ${app.library?.name ?? 'this library'}.`"
+              >{{ otherLibrary(e) }}</span>
               <select
                 class="key"
                 :class="{ unset: !isValidKey(e.key) }"
@@ -414,6 +425,23 @@ function onChange() {
   width: auto;
   height: auto;
   cursor: pointer;
+}
+
+.set-song-library {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 35%;
+  margin: 0 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #set-song-list {

@@ -93,7 +93,7 @@ function goSet(delta: number) {
   const e = set.entries[setIndex.value + delta]
   if (!e) return
   set.selectedUid = e.uid
-  preview.show(e.songId, { key: e.key, setUid: e.uid })
+  preview.show(e.songId, { key: e.key, setUid: e.uid, libraryId: e.libraryId })
   windowEl.value?.querySelector('.sheet-scroll')?.scrollTo(0, 0)
 }
 

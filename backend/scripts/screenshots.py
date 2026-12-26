@@ -142,6 +142,14 @@ LIBRARIES_PAGE = (
     "frontend/src/components/ImportExport.vue",
     "frontend/src/components/LibrarySelect.vue",
 )
+# A set with songs from more than one library ("All libraries"), before and after saving it.
+MIXED_SET = (
+    "frontend/src/stores/set.ts",
+    "frontend/src/components/SetPanel.vue",
+    "frontend/src/components/SongList.vue",
+    "frontend/src/lib/unsavedSet.ts",
+    "backend/redlark/api/library.py",
+)
 REPORTS_PAGE = (
     "frontend/src/components/LibrarySelect.vue",
     "frontend/src/views/ReportsView.vue",
@@ -162,6 +170,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "header": HEADER,
     "set": SET_VIEW,
     "search": SEARCH,
+    "mixed": MIXED_SET,
     "unsaved": UNSAVED_SET,
     "swipe": SONG_VIEW,
     "song": SONG_VIEW,
@@ -382,6 +391,14 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
 
             if want("search"):
                 advanced_search(page, base, label, mobile, snap)
+            if want("mixed"):
+                # A different Youth ministry song on each, since the first run copies its song in.
+                song, day = (
+                    ("Joyful, Joyful, We Adore Thee", "2027-03-14")
+                    if mobile
+                    else ("This Little Light of Mine", "2027-03-07")
+                )
+                mixed_set(page, base, label, mobile, snap, song, day)
             if want("unsaved"):
                 unsaved_set(page, base, label, mobile, snap)
 
@@ -523,6 +540,43 @@ def advanced_search(page, base: str, label: str, mobile: bool, snap) -> None:
     page.locator(".search-reset").first.click()
     page.locator("#song-searchbox").fill("")
     picker.select_option(label="Grace Church")
+
+
+def mixed_set(page, base: str, label: str, mobile: bool, snap, song: str, day: str) -> None:
+    """With "All libraries", add songs from both libraries to a set, then save it: the Youth ministry
+    song is copied into Grace Church (checked), and the set holds Grace Church's songs."""
+    page.goto(f"{base}/")
+    page.evaluate("localStorage.removeItem('redlark.unsavedSet')")
+    page.reload()
+    picker = page.locator(".songs-library select")
+    picker.select_option(label="All libraries")
+    page.locator("#song-list .song-library").first.wait_for()
+    for title, library in (("Amazing Grace", "Grace Church"), (song, "Youth ministry")):
+        row = page.locator("#songs li.song", has_text=title).filter(has=page.locator(".song-library", has_text=library))
+        # The + button only shows on hover on a computer, so press it directly.
+        row.locator("button.add").dispatch_event("click")
+    if mobile:
+        page.locator(".tab-bar").get_by_role("button", name="Set").click()
+    page.locator("#set-song-list .set-song-library", has_text="Youth ministry").wait_for()
+    snap(page, f"{label}-mixed-set.png", f"All libraries: a set with a song from each library, before saving ({label})")
+
+    page.locator("#set-date").fill(day, force=True)
+    page.locator("#set").get_by_role("button", name="Save", exact=True).click()
+    page.locator(".toast", has_text="Copied").wait_for()
+    page.locator("#set-song-list .set-song-library").first.wait_for(state="detached")
+    snap(page, f"{label}-mixed-set-saved.png", f"Saved: the Youth ministry song was copied into Grace Church ({label})")
+
+    lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
+    titles = [s["title"] for s in page.request.get(f"{base}/api/libraries/{lib_id}/songs").json()]
+    if song not in titles:
+        raise SystemExit(f"Saving the set didn't copy {song!r} into Grace Church")
+    sets = page.request.get(f"{base}/api/libraries/{lib_id}/sets").json()
+    saved = next(x for x in sets if x["date"] == day)
+    items = page.request.get(f"{base}/api/libraries/{lib_id}/sets/{saved['id']}").json()["items"]
+    if not all(i["song_id"] for i in items) or len(items) != 2:
+        raise SystemExit(f"The saved set lost a song: {items}")
+    picker.select_option(label="Grace Church")
+    page.goto(f"{base}/")
 
 
 def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:

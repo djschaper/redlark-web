@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { LS_UNSAVED_SET, readUnsavedSet, unsavedSetFor, writeUnsavedSet, type UnsavedSet } from './unsavedSet'
+import {
+  LS_UNSAVED_SET,
+  otherLibrariesIn,
+  readUnsavedSet,
+  unsavedSetFor,
+  writeUnsavedSet,
+  type UnsavedSet,
+} from './unsavedSet'
 
 function memoryStore() {
   const m = new Map<string, string>()
@@ -65,5 +72,25 @@ describe('unsaved set', () => {
 
   it('has nothing to bring back when none of its songs are left', () => {
     expect(unsavedSetFor(draft, 'lib1', 'u1', [{ id: 'z', title: 'Other' }])).toBeNull()
+  })
+
+  it('brings back songs from other libraries too, when their lists are given', () => {
+    const mixed: UnsavedSet = {
+      ...draft,
+      entries: [
+        { songId: 'a', key: 'G' },
+        { songId: 'x', key: 'D', libraryId: 'archive' },
+        { songId: 'y', key: 'E', libraryId: 'archive' },
+        { songId: 'b', key: '', libraryId: 'lib1' },
+      ],
+    }
+    expect(otherLibrariesIn(mixed)).toEqual(['archive'])
+    expect(unsavedSetFor(mixed, 'lib1', 'u1', songs, { archive: [{ id: 'x', title: 'Old Hymn' }] })).toEqual([
+      { songId: 'a', title: 'Amazing Grace', key: 'G' },
+      { songId: 'x', title: 'Old Hymn', key: 'D', libraryId: 'archive' },
+      { songId: 'b', title: 'Be Thou My Vision', key: '' },
+    ])
+    // Without the other library's list, its songs are left out.
+    expect(unsavedSetFor(mixed, 'lib1', 'u1', songs)).toHaveLength(2)
   })
 })
