@@ -551,7 +551,8 @@ def mixed_set(page, base: str, label: str, mobile: bool, snap, song: str, day: s
     page.reload()
     page.locator(".songs-library select").select_option(label="All libraries")
     page.locator("#song-list .song-library").first.wait_for()
-    page.locator("#set h2 .chip", has_text="All libraries").wait_for()  # the shared home is ready
+    # The shared home is ready (on a phone the Set tab is hidden for now, so just in the page).
+    page.locator("#set h2 .chip", has_text="All libraries").wait_for(state="attached")
     for title, library in (("Amazing Grace", "Grace Church"), (song, "Youth ministry")):
         row = page.locator("#songs li.song", has_text=title).filter(has=page.locator(".song-library", has_text=library))
         # The + button only shows on hover on a computer, so press it directly.
