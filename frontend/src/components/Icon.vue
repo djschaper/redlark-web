@@ -54,6 +54,20 @@ import squarePlus from '@fortawesome/fontawesome-free/svgs/regular/square-plus.s
 import calendar from '@fortawesome/fontawesome-free/svgs/regular/calendar.svg?raw'
 import { computed } from 'vue'
 
+// Drawn for Redlark (Font Awesome Free has neither): a metronome for tempo, and a clip-on (trigger) capo seen from the side.
+const metronome =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' +
+  '<path fill="currentColor" fill-rule="evenodd" d="M184 32H328L440 480H72ZM210 84H302L372 404H140Z"/>' +
+  '<path fill="currentColor" d="M243 365L359 65L385 75L269 375Z"/>' +
+  '<circle fill="currentColor" cx="332" cy="174" r="34"/><circle fill="currentColor" cx="256" cy="370" r="26"/></svg>'
+const capo =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' +
+  '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">' +
+  '<circle cx="134" cy="108" r="54" stroke-width="44"/><path stroke-width="56" d="M180 82L464 176"/>' +
+  '<path stroke-width="50" d="M84 156C72 248 98 320 80 382C68 422 72 448 84 470"/>' +
+  '<path stroke-width="40" d="M104 200C154 252 246 266 326 262L404 250"/>' +
+  '<path stroke-width="44" d="M318 266C300 326 318 394 384 462"/><path stroke-width="30" d="M290 232L404 220"/></g></svg>'
+
 const ICONS = {
   chevronDown,
   print, filePdf, fileExport, moonRegular, moonSolid, youtube, save, folderOpen, fileMedical, copy, arrowLeft,
@@ -62,6 +76,7 @@ const ICONS = {
   headphones, paperclip, bookOpen, fileAudio, arrowUp, arrowDown,
   tag, tags,
   cloudArrowDown, mobileScreen, arrowUpFromBracket, squarePlus, calendar,
+  metronome, capo,
 } as const
 
 export type IconName = keyof typeof ICONS

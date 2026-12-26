@@ -1,5 +1,7 @@
 <script setup lang="ts">
 // The one song renderer: live preview, print/PDF and exported HTML all use this component.
+// The live preview leaves out the title block and the copyright footer (details=false): the app's
+// toolbar shows the title, tempo, time and capo there. Print, PDF and exports keep them.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { transposeChord, transpositionChange } from '../lib/chords'
 import { planFit } from '../lib/fit'
@@ -18,8 +20,19 @@ const props = withDefaults(
     fit?: boolean
     /** Chords in the highlight colour, --sheet-chord (the theme blue unless the page sets it). */
     highlightChords?: boolean
+    /** The title, authors, key, tempo, time and capo block and the copyright footer (exports keep them). */
+    details?: boolean
   }>(),
-  { targetKey: '', mode: 'chords', columns: true, maxColumns: 4, fitWidth: 0, fit: false, highlightChords: false },
+  {
+    targetKey: '',
+    mode: 'chords',
+    columns: true,
+    maxColumns: 4,
+    fitWidth: 0,
+    fit: false,
+    highlightChords: false,
+    details: true,
+  },
 )
 
 const key = computed(() => props.targetKey || props.song.key)
@@ -47,7 +60,7 @@ async function measure() {
 
 // Fit layout: measure once at a reference size, plan columns and scale, then check and shrink if needed.
 // Only the song content (lyrics, chords, section labels) is resized; the title, key, tempo, capo
-// and footer keep their standard size, and the content gets the space left between them.
+// and footer, when shown, keep their standard size, and the content gets the space left between them.
 const REF_PX = 16
 const fitPx = ref(0)
 const fitBox = ref({ height: 0, content: 0 })
@@ -82,7 +95,8 @@ async function measureFit() {
     width: s.offsetWidth + (parseFloat(getComputedStyle(s).marginLeft) || 0),
     height: outerHeight(s),
   }))
-  // The header and footer don't scale, so the song content gets whatever height they leave.
+  // The header and footer don't scale, so the song content gets whatever height they leave
+  // (all of it in the live preview, which has neither).
   const fixed = outerHeight(el.querySelector('.song-details')) + outerHeight(el.querySelector('.song-footer'))
   const gap = parseFloat(getComputedStyle(content).columnGap) || REF_PX * 2
   const width = content.clientWidth
@@ -123,7 +137,7 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => observer?.disconnect())
-watch(() => [props.song, props.mode, props.targetKey, props.columns, props.maxColumns, props.fitWidth, props.fit], measure)
+watch(() => [props.song, props.mode, props.targetKey, props.columns, props.maxColumns, props.fitWidth, props.fit, props.details], measure)
 const change = computed(() => transpositionChange(props.song.key, key.value))
 
 const sections = computed<SongSection[]>(() =>
@@ -162,10 +176,17 @@ function hasChords(line: { segments: Segment[] }): boolean {
   <article
     ref="root"
     class="song-sheet"
-    :class="{ lyrics: mode === 'lyrics', columns: !fit && columns && cols > 1, measuring, fit, 'highlight-chords': highlightChords }"
+    :class="{
+      lyrics: mode === 'lyrics',
+      columns: !fit && columns && cols > 1,
+      measuring,
+      fit,
+      'highlight-chords': highlightChords,
+      'no-details': !details,
+    }"
     :style="[{ '--cols': cols }, fitStyle]"
   >
-    <header class="song-details">
+    <header v-if="details" class="song-details">
       <div class="song-title-block">
         <h1 class="song-name">{{ song.title }}</h1>
         <div class="song-author">{{ song.author }}</div>
@@ -207,7 +228,7 @@ function hasChords(line: { segments: Segment[] }): boolean {
       </section>
     </div>
 
-    <footer class="song-footer" v-if="song.copyright || song.ccli">
+    <footer class="song-footer" v-if="details && (song.copyright || song.ccli)">
       {{ song.copyright }}<template v-if="song.ccli"> | CCLI {{ song.ccli }}</template>
     </footer>
   </article>
