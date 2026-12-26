@@ -8,6 +8,8 @@ export interface UnsavedSet {
   user: string | null // who built it (null in the desktop app), so another sign-in doesn't see it
   library: string
   name: string
+  date?: string // the set's date, YYYY-MM-DD (missing from a copy kept before sets had dates)
+  naming?: boolean // the name box was open (a name of its own)
   entries: { songId: string; key: string }[]
   rosterTeamId: string | null
   roster: Person[]
