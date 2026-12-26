@@ -4,10 +4,11 @@ from dataclasses import dataclass
 
 from fastapi import Depends, HTTPException, Request
 
+from .. import orgs
 from ..auth import SESSION_COOKIE, role_at_least, user_for_token
 from ..context import AppContext
 from ..db.models import User
-from ..storage.base import LibraryStore
+from ..storage.base import LibraryStore, WithSharedSets
 
 
 def get_ctx(request: Request) -> AppContext:
@@ -65,3 +66,17 @@ def library_access(
 def editable_library(access: LibraryAccess = Depends(library_access)) -> LibraryAccess:
     access.require("editor")
     return access
+
+
+def with_shared_sets(access: LibraryAccess, ctx: AppContext, user: User | None) -> LibraryStore:
+    """The library's store, plus its organization's sets made with "All libraries" that use its
+    songs (see WithSharedSets), for the "last set" dots and the song usage report."""
+    if ctx.mode != "server" or ctx.sessions is None:
+        return access.store
+    with ctx.sessions() as db:
+        org_id = orgs.library_org_id(db, access.id)
+        shared_id = orgs.shared_sets_library(db, org_id) if org_id else None
+    if not shared_id or shared_id == access.id:
+        return access.store
+    found = ctx.store_for(shared_id, user)
+    return WithSharedSets(access.store, found[0]) if found else access.store

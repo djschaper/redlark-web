@@ -23,6 +23,7 @@ from .db.models import (
     Organization,
     OrgLibrary,
     OrgMember,
+    OrgSharedSets,
     Person,
     SetRoster,
     SetRosterMember,
@@ -134,6 +135,31 @@ def create_library(db: Session, org_id: str, name: str, owner: User | None = Non
         db.add(Membership(user_id=owner.id, library_id=lib.id, role="owner"))
     db.flush()
     return lib
+
+
+SHARED_SETS_NAME = "All libraries"
+
+
+def shared_sets_library_ids(db: Session) -> set[str]:
+    """The hidden libraries that hold sets made with "All libraries" picked (one per organization)."""
+    return set(db.scalars(select(OrgSharedSets.library_id)))
+
+
+def shared_sets_library(db: Session, org_id: str, create: bool = False) -> str | None:
+    """The organization's home for sets made with "All libraries" picked: a library with no songs of
+    its own, hidden from library lists. Made on first use when ``create``."""
+    link = db.get(OrgSharedSets, org_id)
+    if link is not None:
+        return link.library_id
+    if not create:
+        return None
+    lib = Library(name=SHARED_SETS_NAME)
+    db.add(lib)
+    db.flush()
+    db.add(OrgLibrary(library_id=lib.id, org_id=org_id))
+    db.add(OrgSharedSets(org_id=org_id, library_id=lib.id))
+    db.flush()
+    return lib.id
 
 
 def default_org(db: Session, user: User) -> Organization | None:

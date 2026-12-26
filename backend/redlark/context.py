@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .auth import membership_role
 from .config import Settings
-from .db.models import Library, Membership, Organization, OrgLibrary, OrgMember, User
+from .db.models import Library, Membership, Organization, OrgLibrary, OrgMember, OrgSharedSets, User
 from .db.session import create_all, make_engine, make_sessionmaker
 from .local_settings import LocalLibrary, LocalSettingsStore
 from .storage.attachments import AttachmentConfig
@@ -29,6 +29,8 @@ class LibraryInfo:
     path: str = ""
     org_id: str = ""
     org_name: str = ""
+    # The org's home for sets made with "All libraries" picked, once someone has used it.
+    shared_sets_id: str = ""
 
 
 class AppContext:
@@ -90,14 +92,28 @@ class AppContext:
         assert self.sessions and user
         with self.sessions() as db:
             orgs = {o.id: o.name for o in db.scalars(select(Organization))}
-            lib_org = dict(db.execute(select(OrgLibrary.library_id, OrgLibrary.org_id)).all())
+            shared = dict(db.execute(select(OrgSharedSets.org_id, OrgSharedSets.library_id)).all())
+            hidden = set(shared.values())  # listed through shared_sets_id, never as a library
+            lib_org = {
+                lib_id: org_id
+                for lib_id, org_id in db.execute(select(OrgLibrary.library_id, OrgLibrary.org_id)).all()
+                if lib_id not in hidden
+            }
 
             def info(lib: Library, role: str) -> LibraryInfo:
                 org_id = lib_org.get(lib.id, "")
-                return LibraryInfo(lib.id, lib.name, role, "sql", org_id=org_id, org_name=orgs.get(org_id, ""))
+                return LibraryInfo(
+                    lib.id,
+                    lib.name,
+                    role,
+                    "sql",
+                    org_id=org_id,
+                    org_name=orgs.get(org_id, ""),
+                    shared_sets_id=shared.get(org_id, "") if org_id else "",
+                )
 
             if user.is_admin:
-                libs = db.scalars(select(Library).order_by(Library.name)).all()
+                libs = db.scalars(select(Library).where(Library.id.not_in(hidden)).order_by(Library.name)).all()
                 return [info(lib, "owner") for lib in libs]
             roles: dict[str, str] = {}
             admin_orgs = db.scalars(
@@ -109,7 +125,8 @@ class AppContext:
             for lib_id, role in db.execute(
                 select(Membership.library_id, Membership.role).where(Membership.user_id == user.id)
             ).all():
-                roles.setdefault(lib_id, role)
+                if lib_id not in hidden:
+                    roles.setdefault(lib_id, role)
             libs = db.scalars(select(Library).where(Library.id.in_(list(roles))).order_by(Library.name)).all()
             return [info(lib, roles[lib.id]) for lib in libs]
 
@@ -131,10 +148,16 @@ class AppContext:
             role = membership_role(db, user, library_id)
             if role is None:
                 return None
-            store = SqlStore(
-                self.sessions,
-                library_id,
-                read_only=(role == "viewer"),
-                attachments=self.attachment_config(self.settings.server_attachments_dir()),
-            )
-            return store, role
+            shared = db.scalar(select(OrgSharedSets).where(OrgSharedSets.library_id == library_id))
+        song_libraries = None
+        if shared is not None:
+            # Sets made with "All libraries" use songs from the org's libraries this person can open.
+            song_libraries = [lib.id for lib in self.libraries_for(user) if lib.org_id == shared.org_id]
+        store = SqlStore(
+            self.sessions,
+            library_id,
+            read_only=(role == "viewer"),
+            attachments=self.attachment_config(self.settings.server_attachments_dir()),
+            song_libraries=song_libraries,
+        )
+        return store, role

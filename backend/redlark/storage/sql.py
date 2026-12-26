@@ -65,10 +65,14 @@ class SqlStore:
         library_id: str,
         read_only: bool = False,
         attachments: AttachmentConfig | None = None,
+        song_libraries: list[str] | None = None,
     ):
         self.sessions = sessions
         self.library_id = library_id
         self.read_only = read_only
+        # Libraries whose songs this library's sets may use and get_song may read: just this one,
+        # except for an org's sets made with "All libraries" (see orgs.shared_sets_library).
+        self.song_libraries = frozenset(song_libraries if song_libraries is not None else (library_id,))
         # Attachment bytes live at <root>/<library id>/<attachment id>.
         self.attachments = attachments
 
@@ -86,9 +90,18 @@ class SqlStore:
         if self.read_only:
             raise PermissionError("This library is read-only")
 
-    def _song_row(self, db: Session, song_id: str) -> SongRow:
+    def _check_holds_songs(self) -> None:
+        if self.song_libraries != {self.library_id}:
+            raise PermissionError(
+                "Sets made with All libraries have no songs of their own; edit songs in their library"
+            )
+
+    def _song_row(self, db: Session, song_id: str, *, reading: bool = False) -> SongRow:
+        """A song of this library. ``reading`` also finds one in the libraries its sets may use
+        (song_libraries); changes always stay within this library."""
         row = db.get(SongRow, song_id)
-        if row is None or row.library_id != self.library_id:
+        allowed = self.song_libraries if reading else (self.library_id,)
+        if row is None or row.library_id not in allowed:
             raise NotFound(song_id)
         return row
 
@@ -110,7 +123,7 @@ class SqlStore:
 
     def get_song(self, song_id: str) -> Song:
         with self.sessions() as db:
-            return row_to_song(self._song_row(db, song_id))
+            return row_to_song(self._song_row(db, song_id, reading=True))
 
     def song_tags(self) -> dict[str, list[str]]:
         with self.sessions() as db:
@@ -134,6 +147,7 @@ class SqlStore:
 
     def save_song(self, song: Song, song_id: str | None = None, *, keep_timestamp: bool = False) -> str:
         self._check_writable()
+        self._check_holds_songs()
         if not song.uuid:
             song.uuid = stable_uuid(song.title)
         if not keep_timestamp or not song.last_modified:
@@ -210,7 +224,7 @@ class SqlStore:
             db.flush()
             for pos, item in enumerate(song_set.items):
                 song_id = item.song_id or None
-                if song_id and (s := db.get(SongRow, song_id)) is not None and s.library_id != self.library_id:
+                if song_id and (s := db.get(SongRow, song_id)) is not None and s.library_id not in self.song_libraries:
                     song_id = None
                 row.items.append(
                     SetItemRow(

@@ -177,6 +177,15 @@ class OrgLibrary(Base):
     org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
 
 
+class OrgSharedSets(Base):
+    """The hidden library that holds an organization's sets made with "All libraries" picked. It has
+    no songs of its own: its sets point at songs where they are, in the org's other libraries."""
+
+    __tablename__ = "org_shared_sets"
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True)
+    library_id: Mapped[str] = mapped_column(ForeignKey("libraries.id", ondelete="CASCADE"), unique=True)
+
+
 class Person(Base):
     __tablename__ = "people"
     __table_args__ = (UniqueConstraint("org_id", "user_id"),)
