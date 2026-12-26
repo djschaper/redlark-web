@@ -536,6 +536,9 @@ def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:
     for title in ("Be Thou My Vision", "Come Thou Fount", "Amazing Grace"):
         # The + button only shows on hover on a computer, so press it directly.
         page.locator("#songs li.song", has_text=title).locator("button.add").dispatch_event("click")
+    if mobile:
+        page.locator(".tab-bar").get_by_role("button", name="Set").click()
+    page.locator("#set-date").fill("2027-01-10", force=True)  # the set's date comes back too
     page.wait_for_timeout(300)
     page.reload()
     if mobile:
@@ -544,6 +547,8 @@ def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:
     titles = [t.strip() for t in page.locator("#set-song-list li.song .song-title-container").all_inner_texts()]
     if titles != ["Be Thou My Vision", "Come Thou Fount", "Amazing Grace"]:
         raise SystemExit(f"The unsaved set didn't come back after a refresh: {titles}")
+    if page.locator("#set .date-text").inner_text().strip() != "2027-01-10":
+        raise SystemExit("The unsaved set's date didn't come back after a refresh")
     page.locator("#set .chip.warn", has_text="Unsaved").wait_for()
     caption = "After a refresh: the set that wasn't saved is still there, marked Unsaved"
     snap(page, f"{label}-unsaved-set.png", f"{caption} ({label})")
