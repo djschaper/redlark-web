@@ -3,6 +3,7 @@ import { computed, ref, watch, watchEffect } from 'vue'
 import { api, ApiError } from '../lib/api'
 import { chordColor } from '../lib/chordColor'
 import { applyColors } from '../lib/colors'
+import type { SearchField } from '../lib/search'
 import type { AppInfo, LibraryInfo, SongLayout, SongListMode, SongSummary, Theme, ViewMode } from '../lib/types'
 
 const LS_THEME = 'redlark.theme'
@@ -64,6 +65,13 @@ export const useAppStore = defineStore('app', () => {
   // Song list rows stay compact unless the user asks to see tag chips.
   const songListMode = ref<SongListMode>(lsGet(LS_SONG_LIST) === 'tags' ? 'tags' : 'compact')
   const songSearch = ref('')
+  // Advanced search: which field to look in (everything, the default, as the song list always has).
+  const songSearchField = ref<SearchField>('all')
+  // "All libraries" picked in the Songs panel's library picker: the song list shows every library's
+  // songs. libraryId stays the library the set, new songs and the other pages work on.
+  const songsFromAll = ref(false)
+  // Other libraries' song lists, loaded when the song list shows all libraries.
+  const librarySongs = ref<Record<string, SongSummary[]>>({})
   const toast = ref<{ text: string; error: boolean } | null>(null)
   let toastTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -140,11 +148,21 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
+  /** A library's songs for the song list showing all libraries: the open library's list, or another one's, loaded once. */
+  async function loadLibrarySongs(id: string, force = false): Promise<SongSummary[]> {
+    if (id === libraryId.value) return songs.value
+    if (!force && librarySongs.value[id]) return librarySongs.value[id]
+    const list = await api.songs(id)
+    librarySongs.value = { ...librarySongs.value, [id]: list }
+    return list
+  }
+
   async function logout() {
     await api.logout()
     if (info.value) info.value.user = null
     libraries.value = []
     songs.value = []
+    librarySongs.value = {}
   }
 
   watch(libraryId, (v, old) => {
@@ -156,7 +174,8 @@ export const useAppStore = defineStore('app', () => {
 
   return {
     info, libraries, libraryId, defaultLibraryId, songs, songsLoading, theme, dark, view, layout, highlightChords, songListMode, songSearch, toast,
+    songSearchField, songsFromAll, librarySongs,
     isLocal, user, library, canEdit, needsLogin,
-    load, loadLibraries, loadSongs, logout, notify, fail,
+    load, loadLibraries, loadSongs, loadLibrarySongs, logout, notify, fail,
   }
 })

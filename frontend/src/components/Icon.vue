@@ -18,6 +18,7 @@ import circleUser from '@fortawesome/fontawesome-free/svgs/solid/circle-user.svg
 import gear from '@fortawesome/fontawesome-free/svgs/solid/gear.svg?raw'
 import logout from '@fortawesome/fontawesome-free/svgs/solid/right-from-bracket.svg?raw'
 import search from '@fortawesome/fontawesome-free/svgs/solid/magnifying-glass.svg?raw'
+import sliders from '@fortawesome/fontawesome-free/svgs/solid/sliders.svg?raw'
 import plus from '@fortawesome/fontawesome-free/svgs/solid/plus.svg?raw'
 import pen from '@fortawesome/fontawesome-free/svgs/solid/pen.svg?raw'
 import music from '@fortawesome/fontawesome-free/svgs/solid/music.svg?raw'
@@ -56,7 +57,7 @@ import { computed } from 'vue'
 const ICONS = {
   chevronDown,
   print, filePdf, fileExport, moonRegular, moonSolid, youtube, save, folderOpen, fileMedical, copy, arrowLeft,
-  circle, circleMinus, circleUser, gear, logout, search, plus, pen, music, alignLeft, grip, download, upload,
+  circle, circleMinus, circleUser, gear, logout, search, sliders, plus, pen, music, alignLeft, grip, download, upload,
   list, chartSimple, xmark, rotate, bars, users, trash, fileCode, fileLines, expand, compress, chevronLeft, chevronRight,
   headphones, paperclip, bookOpen, fileAudio, arrowUp, arrowDown,
   tag, tags,

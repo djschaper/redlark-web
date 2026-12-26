@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
-import { songMatches } from '../lib/tags'
+import { matchSong, mergeLibraries, SEARCH_FIELDS, tagsIn, type SearchField } from '../lib/search'
 import type { SongSummary } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
@@ -13,6 +13,9 @@ import TagChips from './TagChips.vue'
 
 const emit = defineEmits<{ preview: []; newSong: [] }>()
 
+/** A row in the list. Songs from another library (when searching all libraries) say which one. */
+type Row = SongSummary & { libraryId?: string; libraryName?: string }
+
 const app = useAppStore()
 const set = useSetStore()
 const preview = usePreviewStore()
@@ -23,11 +26,74 @@ const search = computed({
 })
 const showTags = computed(() => app.songListMode === 'tags')
 
-// Search matches title, author or tag, whether or not the tags are shown.
-const filtered = computed(() => {
-  if (!search.value.trim()) return app.songs
-  return app.songs.filter((s) => songMatches(s, search.value))
+// Advanced search: the field to search, from the sliders button. Everything (the usual search) is
+// the default. "All libraries" in the library picker lists every library's songs.
+const showOptions = ref(false)
+const usualSearch = computed(() => app.songSearchField === 'all')
+const otherLibraries = computed(() =>
+  app.songsFromAll ? app.libraries.filter((l) => l.id !== app.libraryId) : [],
+)
+const loadingOthers = ref(false)
+
+// Load the other libraries' songs when the list starts showing them (fresh each time).
+watch(
+  () => otherLibraries.value.map((l) => l.id).join(','),
+  async (ids) => {
+    if (!ids) return
+    loadingOthers.value = true
+    try {
+      await Promise.all(otherLibraries.value.map((l) => app.loadLibrarySongs(l.id, true)))
+    } catch (e) {
+      app.fail(e)
+    } finally {
+      loadingOthers.value = false
+    }
+  },
+  { immediate: true },
+)
+
+// The songs listed: the open library's, or with "All libraries" every library's, by title.
+const allLibraries = computed(() => app.songsFromAll && app.libraries.length > 1)
+const pool = computed<Row[]>(() => {
+  if (!allLibraries.value) return app.songs
+  const here = { libraryId: app.libraryId, libraryName: app.library?.name ?? '', songs: app.songs }
+  const others = otherLibraries.value.map((l) => ({
+    libraryId: l.id,
+    libraryName: l.name,
+    songs: app.librarySongs[l.id] ?? [],
+  }))
+  return mergeLibraries([here, ...others])
 })
+
+// The usual search matches title, author or tag, whether or not the tags are shown.
+const filtered = computed<Row[]>(() => {
+  if (!search.value.trim()) return pool.value
+  return pool.value.filter((s) => matchSong(s, search.value, app.songSearchField))
+})
+
+// Tags to suggest while searching by tag.
+const tagOptions = computed(() => (app.songSearchField === 'tag' ? tagsIn(pool.value) : []))
+
+const placeholder = computed(() => {
+  const what = { all: 'Search songs', name: 'Search song names', artist: 'Search artists', tag: 'Search tags' }[
+    app.songSearchField
+  ]
+  return allLibraries.value ? `${what} in all libraries` : what
+})
+
+function setField(f: SearchField) {
+  app.songSearchField = f
+}
+
+function resetSearch() {
+  app.songSearchField = 'all'
+}
+
+// A song from another library can be viewed, but a set only holds songs from its own library.
+const fromOther = (song: Row) => !!song.libraryId && song.libraryId !== app.libraryId
+const rowKey = (song: Row) => `${song.libraryId ?? app.libraryId}/${song.id}`
+const isSelected = (song: Row) =>
+  preview.song?.id === song.id && preview.setUid === null && preview.libraryId === (song.libraryId ?? app.libraryId)
 
 function toggleTags() {
   app.songListMode = showTags.value ? 'compact' : 'tags'
@@ -35,14 +101,17 @@ function toggleTags() {
 
 function searchTag(tag: string) {
   search.value = tag
+  // Searching names or artists wouldn't find the tag, so look in the tags instead.
+  if (app.songSearchField === 'name' || app.songSearchField === 'artist') app.songSearchField = 'tag'
 }
 
-function open(song: SongSummary) {
-  preview.show(song.id)
+function open(song: Row) {
+  preview.show(song.id, { libraryId: song.libraryId })
   emit('preview')
 }
 
-function addToSet(song: SongSummary) {
+function addToSet(song: Row) {
+  if (fromOther(song)) return
   set.add(song)
   app.notify(`Added "${song.title}" to the set`)
 }
@@ -50,7 +119,7 @@ function addToSet(song: SongSummary) {
 // Enter in the search box adds the top match, then clears the search for the next one.
 function addTopResult(e: KeyboardEvent) {
   if (e.isComposing || !search.value.trim()) return
-  const top = filtered.value[0]
+  const top = filtered.value.find((s) => !fromOther(s))
   if (!top) return
   addToSet(top)
   search.value = ''
@@ -80,7 +149,7 @@ function toEntry(song: SongSummary): SetEntry {
   <div id="songs" class="panel">
     <h2>
       Songs
-      <span v-if="app.songs.length" class="count">{{ app.songs.length }}</span>
+      <span v-if="pool.length" class="count">{{ pool.length }}</span>
       <span class="spacer"></span>
       <button
         class="dark-button list-mode"
@@ -95,10 +164,11 @@ function toEntry(song: SongSummary): SetEntry {
         <Icon name="plus" />
       </button>
     </h2>
-    <LibrarySelect class="songs-library" />
+    <LibrarySelect class="songs-library" allow-all />
     <div id="song-searchbox-container">
       <Icon name="search" class="search-icon" />
-      <input id="song-searchbox" v-model="search" type="search" placeholder="Search songs" aria-label="Search songs"
+      <input id="song-searchbox" v-model="search" type="search" :placeholder="placeholder" :aria-label="placeholder"
+        :list="tagOptions.length ? 'song-tag-options' : undefined"
         @keydown.enter.exact.prevent="addTopResult"
         @keydown.shift.enter.exact.prevent="previewTopResult"
         @keydown.esc.exact.prevent="search = ''"
@@ -107,16 +177,50 @@ function toEntry(song: SongSummary): SetEntry {
         <Icon name="xmark" />
       </button>
       <kbd v-else class="search-hint" title="Ctrl+K jumps here">Ctrl K</kbd>
+      <button
+        class="search-options-toggle"
+        :class="{ active: !usualSearch }"
+        title="Advanced search"
+        aria-label="Advanced search"
+        aria-controls="song-search-options"
+        :aria-expanded="showOptions"
+        @click="showOptions = !showOptions"
+      >
+        <Icon name="sliders" />
+      </button>
     </div>
-    <div v-if="app.songsLoading && !app.songs.length" class="object-list"><div class="loader"></div></div>
+    <datalist id="song-tag-options">
+      <option v-for="t in tagOptions" :key="t" :value="t"></option>
+    </datalist>
+    <div v-if="showOptions" id="song-search-options" class="search-options">
+      <div class="search-option">
+        <span id="search-field-label" class="search-option-label">Search by</span>
+        <div class="segmented" role="group" aria-labelledby="search-field-label">
+          <button
+            v-for="f in SEARCH_FIELDS"
+            :key="f.value"
+            :aria-pressed="app.songSearchField === f.value"
+            @click="setField(f.value)"
+          >
+            {{ f.label }}
+          </button>
+        </div>
+      </div>
+      <button v-if="!usualSearch" class="search-reset" @click="resetSearch">Back to the usual search</button>
+    </div>
+    <div v-if="(app.songsLoading && !app.songs.length) || (loadingOthers && !filtered.length)" class="object-list"><div class="loader"></div></div>
     <div v-else-if="!app.libraryId" class="object-list empty-hint">
       <p>No library yet.</p>
       <RouterLink class="btn" to="/settings">Add a library</RouterLink>
     </div>
+    <div v-else-if="search.trim() && !filtered.length" class="object-list empty-hint">
+      <p>No songs found.</p>
+      <button v-if="!usualSearch" class="btn secondary small" @click="resetSearch">Back to the usual search</button>
+    </div>
     <draggable
       v-else
       :list="filtered"
-      item-key="id"
+      :item-key="rowKey"
       tag="ul"
       id="song-list"
       class="object-list"
@@ -125,11 +229,17 @@ function toEntry(song: SongSummary): SetEntry {
       :clone="toEntry"
       :delay="250"
       :delay-on-touch-only="true"
+      filter=".from-other-library"
+      :prevent-on-filter="false"
     >
       <template #item="{ element: song }">
         <li
           class="song"
-          :class="{ selected: preview.song?.id === song.id && preview.setUid === null, 'with-tags': showTags && song.tags?.length }"
+          :class="{
+            selected: isSelected(song),
+            'with-tags': showTags && song.tags?.length,
+            'from-other-library': fromOther(song),
+          }"
         >
           <div v-if="showTags && song.tags?.length" class="song-main" @click="open(song)">
             <ScrollTitle class="song-title-container" :text="song.title" />
@@ -142,7 +252,12 @@ function toEntry(song: SongSummary): SetEntry {
             :style="{ opacity: song.recency }"
             :title="`Last set: ${song.last_set}`"
           ><Icon name="circle" /></span>
-          <button class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
+          <span
+            v-if="song.libraryName"
+            class="song-library"
+            :title="fromOther(song) ? `In the ${song.libraryName} library. Sets hold songs from their own library.` : `In the ${song.libraryName} library`"
+          >{{ song.libraryName }}</span>
+          <button v-if="!fromOther(song)" class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
         </li>
       </template>
     </draggable>
@@ -223,6 +338,79 @@ function toEntry(song: SongSummary): SetEntry {
   flex-shrink: 0;
 }
 
+.search-options-toggle {
+  background: none;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 5px;
+  margin-left: 2px;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  font-size: inherit;
+}
+
+.search-options-toggle:hover,
+.search-options-toggle[aria-expanded='true'] {
+  background: var(--hover-bg);
+  color: var(--text);
+}
+
+/* Not the usual search: the button stays lit so it's clear the list is filtered differently. */
+.search-options-toggle.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.search-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.search-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.search-option-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.search-options .segmented {
+  display: flex;
+}
+
+.search-options .segmented button {
+  flex: 1;
+  padding: 0 6px;
+  font-size: 13px;
+}
+
+.search-reset {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 2px 0;
+  color: var(--accent-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.search-reset:hover {
+  text-decoration: underline;
+}
+
 .empty-hint {
   align-items: center;
   justify-content: center;
@@ -280,6 +468,24 @@ function toEntry(song: SongSummary): SetEntry {
 #songs h2 .list-mode[aria-pressed='true'] {
   background-color: var(--accent-soft);
   color: var(--accent-text);
+}
+
+/* A song in another library, found by searching all libraries: viewable, but not added to this set. */
+.song .song-library {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 45%;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .song .recent {

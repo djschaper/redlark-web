@@ -70,6 +70,25 @@ GUESTS = ["Guest drummer", "Morgan (sound)"]
 # Made-up CCLI numbers for the song usage report picture; the last two songs are left without one.
 SAMPLE_CCLI = ["1000001", "1000002", "1000003"]
 REPORT_RANGE = ("2026-12-01", "2027-01-31")
+# Tags on the sample songs, by title, for the search pictures.
+SAMPLE_TAGS = {
+    "Amazing Grace": ["Hymn", "Grace"],
+    "Be Thou My Vision": ["Hymn", "Morning"],
+    "Holy, Holy, Holy": ["Hymn", "Worship"],
+    "Come Thou Fount": ["Hymn"],
+}
+# Songs in the second library ("Youth ministry"), so searching all libraries finds songs in both.
+YOUTH_SONGS = [
+    ("Amazing Grace", "John Newton", "G", AMAZING_GRACE, ["Hymn", "Acoustic"]),
+    ("This Little Light of Mine", "Traditional", "G", "[V1]\n.G\n This little light of mine\n", ["Upbeat", "Kids"]),
+    (
+        "Joyful, Joyful, We Adore Thee",
+        "Henry van Dyke",
+        "G",
+        "[V1]\n.G    C    G\n Joyful, joyful, we adore Thee\n",
+        ["Hymn", "Upbeat"],
+    ),
+]
 
 
 # Which files each screen shows, so a pull request only gets pictures of the screens it changes.
@@ -111,6 +130,18 @@ COLORS = (
 SETTINGS_PAGE = ("frontend/src/views/SettingsView.vue",)
 TEAMS_PAGE = ("frontend/src/views/OrgView.vue",)
 LIBRARY_PAGE = ("frontend/src/views/LibraryView.vue", "frontend/src/components/LibrarySelect.vue")
+SEARCH = (
+    "frontend/src/components/SongList.vue",
+    "frontend/src/components/LibrarySelect.vue",
+    "frontend/src/lib/search.ts",
+    "frontend/src/lib/tags.ts",
+)
+# Libraries page, with Import / Export at the bottom; also pictures a big import, to show its list scrolling.
+LIBRARIES_PAGE = (
+    "frontend/src/views/LibrariesView.vue",
+    "frontend/src/components/ImportExport.vue",
+    "frontend/src/components/LibrarySelect.vue",
+)
 REPORTS_PAGE = (
     "frontend/src/components/LibrarySelect.vue",
     "frontend/src/views/ReportsView.vue",
@@ -119,6 +150,8 @@ REPORTS_PAGE = (
     "backend/redlark/core/usage_report.py",
     "backend/redlark/api/reports.py",
 )
+# The set being built but not saved, kept on the device through a refresh.
+UNSAVED_SET = ("frontend/src/lib/unsavedSet.ts", "frontend/src/stores/set.ts")
 
 
 HEADER = ("frontend/src/components/NavHeader.vue",)
@@ -128,6 +161,8 @@ HEADER = ("frontend/src/components/NavHeader.vue",)
 SCREENS: dict[str, tuple[str, ...]] = {
     "header": HEADER,
     "set": SET_VIEW,
+    "search": SEARCH,
+    "unsaved": UNSAVED_SET,
     "swipe": SONG_VIEW,
     "song": SONG_VIEW,
     "fit": (),
@@ -135,6 +170,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "settings": SETTINGS_PAGE,
     "teams": TEAMS_PAGE,
     "library": LIBRARY_PAGE,
+    "libraries": LIBRARIES_PAGE,
     "reports": REPORTS_PAGE,
 }
 
@@ -222,7 +258,14 @@ def seed(base: str) -> None:
             _ok(
                 c.post(
                     f"/api/libraries/{lib_id}/songs",
-                    json={"title": title, "author": author, "key": key, "ccli": ccli, "lyrics": lyrics},
+                    json={
+                        "title": title,
+                        "author": author,
+                        "key": key,
+                        "ccli": ccli,
+                        "lyrics": lyrics,
+                        "tags": SAMPLE_TAGS.get(title, []),
+                    },
                 )
             )["id"]
         )
@@ -243,7 +286,14 @@ def seed(base: str) -> None:
             )
         )
     # A second library, so the pictures show the library picker on the pages that have one.
-    _ok(c.post("/api/libraries", json={"name": "Youth ministry", "org_id": org_id or ""}))
+    youth = _ok(c.post("/api/libraries", json={"name": "Youth ministry", "org_id": org_id or ""}))
+    for title, author, key, lyrics, tags in YOUTH_SONGS:
+        _ok(
+            c.post(
+                f"/api/libraries/{youth['id']}/songs",
+                json={"title": title, "author": author, "key": key, "lyrics": lyrics, "tags": tags},
+            )
+        )
     if not org_id:  # a version of Redlark without organizations
         return
     _ok(c.patch(f"/api/orgs/{org_id}", json={"name": "Grace Church"}))
@@ -330,6 +380,11 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 else:
                     snap(page, f"{label}-set-team.png", "Songs, the open set and its Team panel (desktop)")
 
+            if want("search"):
+                advanced_search(page, base, label, mobile, snap)
+            if want("unsaved"):
+                unsaved_set(page, base, label, mobile, snap)
+
             if mobile and want("swipe"):
                 swipe_through_set(ctx, page, base, label, snap)
             if want("song") or want("fit"):
@@ -362,7 +417,15 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                     snap(page, f"{label}-team-editor.png", "Editing a team (desktop)", full=True)
             if not mobile and want("library"):
                 page.goto(f"{base}/library")
-                snap(page, f"{label}-library.png", "Library page: who can use this library (desktop)", full=True)
+                snap(
+                    page,
+                    f"{label}-library.png",
+                    "Who can use a library, opened from the Libraries page (desktop)",
+                    full=True,
+                )
+
+            if want("libraries"):
+                libraries_page(page, base, label, mobile, snap)
 
             if not want("reports"):
                 ctx.close()
@@ -382,6 +445,36 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
     return shots
 
 
+IMPORT_COUNT = 30
+
+
+def libraries_page(page, base: str, label: str, mobile: bool, snap) -> None:
+    """The Libraries page with Import / Export, then a big import checked (its list scrolls in a box)."""
+    # The page scrolls inside its panel, so a full-page picture only shows the window: make it tall instead.
+    size = page.viewport_size
+    page.set_viewport_size({"width": size["width"], "height": 2000})
+    page.goto(f"{base}/libraries")
+    section = page.locator("section.import-export")
+    section.locator(".export-list li").first.wait_for()
+    snap(page, f"{label}-libraries.png", f"Libraries page, with Import / Export at the bottom ({label})")
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = []
+        for i in range(1, IMPORT_COUNT + 1):
+            path = Path(tmp) / f"hymn-{i:02d}.cho"
+            path.write_text(f"{{title: Sample hymn {i}}}\n[G]Praise the [C]Lord, [D]sing a new [G]song\n")
+            paths.append(str(path))
+        section.locator("input[type=file]:not([webkitdirectory])").set_input_files(paths)
+        section.locator(".import-items").wait_for()
+    # Back to the real window height, since the list's box is at most half the window tall.
+    page.set_viewport_size(size)
+    section.locator("h4").first.evaluate("el => el.scrollIntoView({ block: 'start' })")
+    snap(
+        page,
+        f"{label}-import-preview.png",
+        f"Importing {IMPORT_COUNT} files: the list scrolls in its box, with Import right below it ({label})",
+    )
+
+
 def header_menu(page, base: str, label: str, mobile: bool, snap) -> None:
     """The top bar on a computer; on a phone, the top bar's menu, which holds the other pages."""
     page.goto(f"{base}/")
@@ -396,6 +489,68 @@ def header_menu(page, base: str, label: str, mobile: bool, snap) -> None:
         page.locator("#profile-icon").dispatch_event("mouseenter")
     page.locator("#profile-menu-options").wait_for()
     snap(page, f"{label}-header-menu.png", "The top bar's menu on a phone, which lists the other pages")
+
+
+def advanced_search(page, base: str, label: str, mobile: bool, snap) -> None:
+    """The song list's advanced search (Search by), and "All libraries" in the Songs library picker."""
+    page.goto(f"{base}/")
+    page.locator("#song-list li.song").first.wait_for()
+    target = page if mobile else page.locator("#songs")
+    picker = page.locator(".songs-library select")
+    picker.select_option(label="All libraries")
+    page.locator("#song-list .song-library").first.wait_for()
+    snap(target, f"{label}-search-all-libraries.png", f"All libraries picked: every library's songs ({label})")
+
+    page.locator("#song-searchbox").fill("grace")
+    page.locator("#song-list li.song").nth(1).wait_for()
+    snap(target, f"{label}-search-grace.png", f'Searching all libraries for "grace" ({label})')
+
+    page.locator(".search-options-toggle").click()
+    options = page.locator("#song-search-options")
+    options.get_by_role("button", name="Tag", exact=True).click()
+    page.locator("#song-searchbox").fill("upbeat")
+    page.locator("#song-list li.song", has_text="Joyful").wait_for()
+    if mobile:
+        snap(
+            page, f"{label}-search-tag.png", 'Advanced search open: searching all libraries by the tag "upbeat" (phone)'
+        )
+    else:
+        page.locator("#song-list li.song", has_text="Joyful").locator(".song-title-container").click()
+        page.locator("#preview .preview-library").wait_for()
+        snap(
+            page, f"{label}-search-tag.png", "Search by Tag across libraries, with a Youth ministry song open (desktop)"
+        )
+    page.locator(".search-reset").first.click()
+    page.locator("#song-searchbox").fill("")
+    picker.select_option(label="Grace Church")
+
+
+def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:
+    """Build a set without saving it, refresh the page, and check it comes back as an unsaved set
+    (and that it wasn't added to the library's saved sets)."""
+    lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
+    saved_before = len(page.request.get(f"{base}/api/libraries/{lib_id}/sets").json())
+    page.goto(f"{base}/")
+    page.evaluate("localStorage.removeItem('redlark.unsavedSet')")
+    page.reload()
+    for title in ("Be Thou My Vision", "Come Thou Fount", "Amazing Grace"):
+        # The + button only shows on hover on a computer, so press it directly.
+        page.locator("#songs li.song", has_text=title).locator("button.add").dispatch_event("click")
+    page.wait_for_timeout(300)
+    page.reload()
+    if mobile:
+        page.locator(".tab-bar").get_by_role("button", name="Set").click()
+    page.locator("#set-song-list li.song").nth(2).wait_for()
+    titles = [t.strip() for t in page.locator("#set-song-list li.song .song-title-container").all_inner_texts()]
+    if titles != ["Be Thou My Vision", "Come Thou Fount", "Amazing Grace"]:
+        raise SystemExit(f"The unsaved set didn't come back after a refresh: {titles}")
+    page.locator("#set .chip.warn", has_text="Unsaved").wait_for()
+    caption = "After a refresh: the set that wasn't saved is still there, marked Unsaved"
+    snap(page, f"{label}-unsaved-set.png", f"{caption} ({label})")
+    if len(page.request.get(f"{base}/api/libraries/{lib_id}/sets").json()) != saved_before:
+        raise SystemExit("Keeping the unsaved set added a saved set")
+    page.evaluate("localStorage.removeItem('redlark.unsavedSet')")
+    page.goto(f"{base}/")
 
 
 def song_layouts(page, base: str, label: str, mobile: bool, snap, standard: bool = True) -> None:
