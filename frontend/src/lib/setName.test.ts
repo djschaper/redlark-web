@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dateBesideName, formatSetDate, nameForDate, savedName } from './setName'
+import { hasOwnName, nameForDate, savedName, setLabel } from './setName'
 
 describe('set names', () => {
   it('names a new set after its date', () => {
@@ -24,14 +24,17 @@ describe('set names', () => {
     expect(savedName(' Youth night ', '2026-12-27')).toBe('Youth night')
   })
 
-  it('shows the date beside names that do not start with it', () => {
-    expect(dateBesideName('2026-12-24 Late', '2026-12-24')).toBe(false)
-    expect(dateBesideName('Christmas Eve', '2026-12-24')).toBe(true)
-    expect(dateBesideName('Easter ideas', '')).toBe(false)
+  it('adds the date in parentheses to names that do not contain it', () => {
+    expect(setLabel('Christmas Eve', '2026-12-24')).toBe('Christmas Eve (2026-12-24)')
+    expect(setLabel('2026-12-24 Late', '2026-12-24')).toBe('2026-12-24 Late')
+    expect(setLabel('Late service 2026-12-24', '2026-12-24')).toBe('Late service 2026-12-24')
+    expect(setLabel('Easter ideas', '')).toBe('Easter ideas')
   })
 
-  it('formats the date without shifting the day', () => {
-    expect(formatSetDate('2026-12-24', 'en-US')).toBe('Dec 24, 2026')
-    expect(formatSetDate('', 'en-US')).toBe('')
+  it('tells a name of your own from the date', () => {
+    expect(hasOwnName('2026-12-24', '2026-12-24')).toBe(false)
+    expect(hasOwnName('', '2026-12-24')).toBe(false)
+    expect(hasOwnName('2026-12-24 Late', '2026-12-24')).toBe(true)
+    expect(hasOwnName('Easter ideas', '')).toBe(true)
   })
 })

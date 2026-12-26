@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api } from '../lib/api'
 import { isValidKey } from '../lib/chords'
-import { nameForDate, savedName } from '../lib/setName'
+import { hasOwnName, nameForDate, savedName } from '../lib/setName'
 import type { Person, SongSummary } from '../lib/types'
 import { useAppStore } from './app'
 
@@ -19,6 +19,7 @@ let nextUid = 1
 export const useSetStore = defineStore('set', () => {
   const name = ref('') // as typed; follows the date until changed (see lib/setName)
   const date = ref('') // the day the set is for, YYYY-MM-DD
+  const naming = ref(false) // the name box is open: the set has (or is getting) a name of its own
   const entries = ref<SetEntry[]>([])
   const dirty = ref(false)
   const saving = ref(false)
@@ -42,6 +43,17 @@ export const useSetStore = defineStore('set', () => {
     }
     date.value = d
     dirty.value = true
+  }
+
+  function customizeName() {
+    naming.value = true
+  }
+
+  /** Back to the date as the name, with the name box closed. */
+  function useDateAsName() {
+    if (name.value !== date.value) dirty.value = true
+    name.value = date.value
+    naming.value = false
   }
 
   function add(song: SongSummary, key = '') {
@@ -86,6 +98,7 @@ export const useSetStore = defineStore('set', () => {
     name.value = ''
     date.value = ''
     namedFor = ''
+    naming.value = false
     rosterTeamId.value = null
     roster.value = []
     entries.value = []
@@ -104,6 +117,7 @@ export const useSetStore = defineStore('set', () => {
     name.value = data.name
     date.value = data.date || ''
     namedFor = date.value
+    naming.value = hasOwnName(data.name, date.value)
     rosterTeamId.value = null
     roster.value = []
     if (app.library?.org_id) {
@@ -149,8 +163,11 @@ export const useSetStore = defineStore('set', () => {
   return {
     name,
     date,
+    naming,
     saveName,
     setDate,
+    customizeName,
+    useDateAsName,
     entries,
     dirty,
     saving,

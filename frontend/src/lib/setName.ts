@@ -15,15 +15,13 @@ export function savedName(name: string, date: string): string {
   return name.trim() || date
 }
 
-/** Whether a list should show the date beside the name (it doesn't when the name already starts with it). */
-export function dateBesideName(name: string, date: string): boolean {
-  return !!date && !name.trim().startsWith(date)
+/** How a set reads in the list: its name, with the date after it in parentheses when the name
+ * doesn't already contain the date. */
+export function setLabel(name: string, date: string): string {
+  return date && !name.includes(date) ? `${name} (${date})` : name
 }
 
-/** "Dec 24, 2026" for 2026-12-24, in the reader's language. */
-export function formatSetDate(date: string, locale?: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
-  if (!m) return date
-  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
-  return d.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
+/** Whether a set's name is one of the person's own rather than its date. */
+export function hasOwnName(name: string, date: string): boolean {
+  return !!name.trim() && name.trim() !== date
 }

@@ -316,8 +316,12 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 snap(
                     page.locator("#set"),
                     f"{label}-set-list.png",
-                    "Set list: newest date first, dates beside renamed sets",
+                    "Set list: newest date first, with the date after names that don't have it",
                 )
+                page.locator("#set-list li.set", has_text="Christmas Eve").click()
+                page.locator("#set-name").wait_for()
+                snap(page.locator("#set"), f"{label}-set-renamed.png", "A renamed set: its date, then its own name")
+                page.goto(f"{base}/sets")
                 page.locator("#set-list li.set", has_text=SET_NAME).click()
                 page.locator("#set-song-list li.song").first.wait_for()
                 page.locator("#team .member").first.wait_for()
