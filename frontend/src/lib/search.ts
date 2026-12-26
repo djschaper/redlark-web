@@ -10,7 +10,7 @@ export const SEARCH_FIELDS: { value: SearchField; label: string }[] = [
   { value: 'tag', label: 'Tag' },
 ]
 
-/** Where the song search looks: the library open now (the default), every library, or one by id. */
+/** The library picker's value for "All libraries" (Songs panel only). */
 export const ALL_LIBRARIES = '*'
 
 type Searchable = { title: string; author: string; tags?: string[] }

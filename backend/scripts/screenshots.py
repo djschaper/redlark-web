@@ -131,6 +131,7 @@ TEAMS_PAGE = ("frontend/src/views/OrgView.vue",)
 LIBRARY_PAGE = ("frontend/src/views/LibraryView.vue", "frontend/src/components/LibrarySelect.vue")
 SEARCH = (
     "frontend/src/components/SongList.vue",
+    "frontend/src/components/LibrarySelect.vue",
     "frontend/src/lib/search.ts",
     "frontend/src/lib/tags.ts",
 )
@@ -477,32 +478,37 @@ def header_menu(page, base: str, label: str, mobile: bool, snap) -> None:
 
 
 def advanced_search(page, base: str, label: str, mobile: bool, snap) -> None:
-    """The song list's advanced search: the options, a name search across libraries, and a tag search."""
+    """The song list's advanced search (Search by), and "All libraries" in the Songs library picker."""
     page.goto(f"{base}/")
     page.locator("#song-list li.song").first.wait_for()
-    songs = page.locator("#songs")
-    target = page if mobile else songs
+    target = page if mobile else page.locator("#songs")
+    picker = page.locator(".songs-library select")
+    picker.select_option(label="All libraries")
+    page.locator("#song-list .song-library").first.wait_for()
+    snap(target, f"{label}-search-all-libraries.png", f"All libraries picked: every library's songs ({label})")
+
+    page.locator("#song-searchbox").fill("grace")
+    page.locator("#song-list li.song").nth(1).wait_for()
+    snap(target, f"{label}-search-grace.png", f'Searching all libraries for "grace" ({label})')
+
     page.locator(".search-options-toggle").click()
     options = page.locator("#song-search-options")
-    options.wait_for()
-    snap(target, f"{label}-search-options.png", f"Advanced search options, set to the usual search ({label})")
-
-    options.locator("select").select_option(label="All libraries")
-    page.locator("#song-searchbox").fill("grace")
-    page.locator("#song-list .song-library").first.wait_for()
-    snap(target, f"{label}-search-all-libraries.png", f'Searching all libraries for "grace" ({label})')
-
     options.get_by_role("button", name="Tag", exact=True).click()
     page.locator("#song-searchbox").fill("upbeat")
     page.locator("#song-list li.song", has_text="Joyful").wait_for()
     if mobile:
-        snap(page, f"{label}-search-tag.png", 'Searching all libraries by the tag "upbeat" (phone)')
+        snap(
+            page, f"{label}-search-tag.png", 'Advanced search open: searching all libraries by the tag "upbeat" (phone)'
+        )
     else:
         page.locator("#song-list li.song", has_text="Joyful").locator(".song-title-container").click()
         page.locator("#preview .preview-library").wait_for()
-        snap(page, f"{label}-search-tag.png", "Tag search across libraries, with a Youth ministry song open (desktop)")
+        snap(
+            page, f"{label}-search-tag.png", "Search by Tag across libraries, with a Youth ministry song open (desktop)"
+        )
     page.locator(".search-reset").first.click()
     page.locator("#song-searchbox").fill("")
+    picker.select_option(label="Grace Church")
 
 
 def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:

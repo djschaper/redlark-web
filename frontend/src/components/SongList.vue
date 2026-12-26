@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
-import { ALL_LIBRARIES, matchSong, mergeLibraries, SEARCH_FIELDS, tagsIn, type SearchField } from '../lib/search'
+import { matchSong, mergeLibraries, SEARCH_FIELDS, tagsIn, type SearchField } from '../lib/search'
 import type { SongSummary } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
@@ -26,22 +26,16 @@ const search = computed({
 })
 const showTags = computed(() => app.songListMode === 'tags')
 
-// Advanced search: the field to search and the library to search in. The usual search (everything,
-// in the library open now) is the default; the options open from the sliders button.
+// Advanced search: the field to search, from the sliders button. Everything (the usual search) is
+// the default. "All libraries" in the library picker lists every library's songs.
 const showOptions = ref(false)
-const usualSearch = computed(() => app.songSearchField === 'all' && !app.songSearchLibrary)
-const searchLibrary = computed({
-  get: () => app.songSearchLibrary || app.libraryId,
-  set: (v: string) => (app.songSearchLibrary = v === app.libraryId ? '' : v),
-})
-const otherLibraries = computed(() => {
-  const scope = app.songSearchLibrary
-  if (!scope) return []
-  return app.libraries.filter((l) => l.id !== app.libraryId && (scope === ALL_LIBRARIES || l.id === scope))
-})
+const usualSearch = computed(() => app.songSearchField === 'all')
+const otherLibraries = computed(() =>
+  app.songsFromAll ? app.libraries.filter((l) => l.id !== app.libraryId) : [],
+)
 const loadingOthers = ref(false)
 
-// Load the other libraries' songs when the search starts looking in them (fresh each time).
+// Load the other libraries' songs when the list starts showing them (fresh each time).
 watch(
   () => otherLibraries.value.map((l) => l.id).join(','),
   async (ids) => {
@@ -58,17 +52,16 @@ watch(
   { immediate: true },
 )
 
-// The songs searched: the open library's, unless the search looks in another library or all of them.
+// The songs listed: the open library's, or with "All libraries" every library's, by title.
+const allLibraries = computed(() => app.songsFromAll && app.libraries.length > 1)
 const pool = computed<Row[]>(() => {
-  const scope = app.songSearchLibrary
-  if (!scope) return app.songs
+  if (!allLibraries.value) return app.songs
+  const here = { libraryId: app.libraryId, libraryName: app.library?.name ?? '', songs: app.songs }
   const others = otherLibraries.value.map((l) => ({
     libraryId: l.id,
     libraryName: l.name,
     songs: app.librarySongs[l.id] ?? [],
   }))
-  if (scope !== ALL_LIBRARIES) return others.flatMap((o) => o.songs.map((s) => ({ ...s, libraryId: o.libraryId, libraryName: o.libraryName })))
-  const here = { libraryId: app.libraryId, libraryName: app.library?.name ?? '', songs: app.songs }
   return mergeLibraries([here, ...others])
 })
 
@@ -85,7 +78,7 @@ const placeholder = computed(() => {
   const what = { all: 'Search songs', name: 'Search song names', artist: 'Search artists', tag: 'Search tags' }[
     app.songSearchField
   ]
-  return app.songSearchLibrary === ALL_LIBRARIES ? `${what} in all libraries` : what
+  return allLibraries.value ? `${what} in all libraries` : what
 })
 
 function setField(f: SearchField) {
@@ -94,7 +87,6 @@ function setField(f: SearchField) {
 
 function resetSearch() {
   app.songSearchField = 'all'
-  app.songSearchLibrary = ''
 }
 
 // A song from another library can be viewed, but a set only holds songs from its own library.
@@ -157,7 +149,7 @@ function toEntry(song: SongSummary): SetEntry {
   <div id="songs" class="panel">
     <h2>
       Songs
-      <span v-if="app.songs.length" class="count">{{ app.songs.length }}</span>
+      <span v-if="pool.length" class="count">{{ pool.length }}</span>
       <span class="spacer"></span>
       <button
         class="dark-button list-mode"
@@ -172,7 +164,7 @@ function toEntry(song: SongSummary): SetEntry {
         <Icon name="plus" />
       </button>
     </h2>
-    <LibrarySelect class="songs-library" />
+    <LibrarySelect class="songs-library" allow-all />
     <div id="song-searchbox-container">
       <Icon name="search" class="search-icon" />
       <input id="song-searchbox" v-model="search" type="search" :placeholder="placeholder" :aria-label="placeholder"
@@ -214,13 +206,6 @@ function toEntry(song: SongSummary): SetEntry {
           </button>
         </div>
       </div>
-      <label v-if="app.libraries.length > 1" class="search-option">
-        <span class="search-option-label">Search in</span>
-        <select v-model="searchLibrary" class="text-input" aria-label="Library to search">
-          <option :value="ALL_LIBRARIES">All libraries</option>
-          <option v-for="lib in app.libraries" :key="lib.id" :value="lib.id">{{ lib.name }}</option>
-        </select>
-      </label>
       <button v-if="!usualSearch" class="search-reset" @click="resetSearch">Back to the usual search</button>
     </div>
     <div v-if="(app.songsLoading && !app.songs.length) || (loadingOthers && !filtered.length)" class="object-list"><div class="loader"></div></div>
@@ -267,8 +252,12 @@ function toEntry(song: SongSummary): SetEntry {
             :style="{ opacity: song.recency }"
             :title="`Last set: ${song.last_set}`"
           ><Icon name="circle" /></span>
-          <span v-if="fromOther(song)" class="song-library" :title="`In the ${song.libraryName} library`">{{ song.libraryName }}</span>
-          <button v-else class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
+          <span
+            v-if="song.libraryName"
+            class="song-library"
+            :title="fromOther(song) ? `In the ${song.libraryName} library. Sets hold songs from their own library.` : `In the ${song.libraryName} library`"
+          >{{ song.libraryName }}</span>
+          <button v-if="!fromOther(song)" class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
         </li>
       </template>
     </draggable>
@@ -406,11 +395,6 @@ function toEntry(song: SongSummary): SetEntry {
   flex: 1;
   padding: 0 6px;
   font-size: 13px;
-}
-
-.search-options select {
-  width: 100%;
-  cursor: pointer;
 }
 
 .search-reset {

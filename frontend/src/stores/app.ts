@@ -65,11 +65,12 @@ export const useAppStore = defineStore('app', () => {
   // Song list rows stay compact unless the user asks to see tag chips.
   const songListMode = ref<SongListMode>(lsGet(LS_SONG_LIST) === 'tags' ? 'tags' : 'compact')
   const songSearch = ref('')
-  // Advanced search: which field to look in, and which library ('' = the one open now, '*' = all).
-  // The defaults search everything in the open library, as the song list always has.
+  // Advanced search: which field to look in (everything, the default, as the song list always has).
   const songSearchField = ref<SearchField>('all')
-  const songSearchLibrary = ref('')
-  // Other libraries' song lists, loaded when the search looks in them.
+  // "All libraries" picked in the Songs panel's library picker: the song list shows every library's
+  // songs. libraryId stays the library the set, new songs and the other pages work on.
+  const songsFromAll = ref(false)
+  // Other libraries' song lists, loaded when the song list shows all libraries.
   const librarySongs = ref<Record<string, SongSummary[]>>({})
   const toast = ref<{ text: string; error: boolean } | null>(null)
   let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -147,7 +148,7 @@ export const useAppStore = defineStore('app', () => {
     }
   }
 
-  /** A library's songs for the advanced search: the open library's list, or another one's, loaded once. */
+  /** A library's songs for the song list showing all libraries: the open library's list, or another one's, loaded once. */
   async function loadLibrarySongs(id: string, force = false): Promise<SongSummary[]> {
     if (id === libraryId.value) return songs.value
     if (!force && librarySongs.value[id]) return librarySongs.value[id]
@@ -167,14 +168,13 @@ export const useAppStore = defineStore('app', () => {
   watch(libraryId, (v, old) => {
     if (old && v !== old) {
       songSearch.value = ''
-      if (songSearchLibrary.value === v) songSearchLibrary.value = ''
       loadSongs()
     }
   })
 
   return {
     info, libraries, libraryId, defaultLibraryId, songs, songsLoading, theme, dark, view, layout, highlightChords, songListMode, songSearch, toast,
-    songSearchField, songSearchLibrary, librarySongs,
+    songSearchField, songsFromAll, librarySongs,
     isLocal, user, library, canEdit, needsLogin,
     load, loadLibraries, loadSongs, loadLibrarySongs, logout, notify, fail,
   }
