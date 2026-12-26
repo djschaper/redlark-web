@@ -15,10 +15,12 @@ export function savedName(name: string, date: string): string {
   return name.trim() || date
 }
 
-/** How a set reads in the list: its name, with the date after it in parentheses when the name
- * doesn't already contain the date. */
+/** How a set reads in the list: the date, with the name after it in parentheses, or just the name
+ * when it starts with the date (or the set has no date). */
 export function setLabel(name: string, date: string): string {
-  return date && !name.includes(date) ? `${name} (${date})` : name
+  const n = name.trim()
+  if (!date || n.startsWith(date)) return n
+  return n ? `${date} (${n})` : date
 }
 
 /** Whether a set's name is one of the person's own rather than its date. */

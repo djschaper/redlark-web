@@ -316,7 +316,7 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 snap(
                     page.locator("#set"),
                     f"{label}-set-list.png",
-                    "Set list: newest date first, with the date after names that don't have it",
+                    "Set list: newest first, each set's date with any name of its own in parentheses",
                 )
                 page.locator("#set-list li.set", has_text="Christmas Eve").click()
                 page.locator("#set-name").wait_for()

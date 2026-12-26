@@ -24,10 +24,11 @@ describe('set names', () => {
     expect(savedName(' Youth night ', '2026-12-27')).toBe('Youth night')
   })
 
-  it('adds the date in parentheses to names that do not contain it', () => {
-    expect(setLabel('Christmas Eve', '2026-12-24')).toBe('Christmas Eve (2026-12-24)')
+  it('lists the date first, with a name of its own in parentheses', () => {
+    expect(setLabel('Christmas Eve', '2026-12-24')).toBe('2026-12-24 (Christmas Eve)')
     expect(setLabel('2026-12-24 Late', '2026-12-24')).toBe('2026-12-24 Late')
-    expect(setLabel('Late service 2026-12-24', '2026-12-24')).toBe('Late service 2026-12-24')
+    expect(setLabel('2026-12-24', '2026-12-24')).toBe('2026-12-24')
+    expect(setLabel('Late service 2026-12-24', '2026-12-24')).toBe('2026-12-24 (Late service 2026-12-24)')
     expect(setLabel('Easter ideas', '')).toBe('Easter ideas')
   })
 
