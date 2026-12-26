@@ -89,13 +89,11 @@ function resetSearch() {
   app.songSearchField = 'all'
 }
 
-// With "All libraries", a song can be in another library than the set's. It can still go in the set:
-// saving the set copies it into the set's library.
+// With "All libraries", sets live in the organization's own home for them and take songs from any
+// library, where they are. Without that home (the desktop app), a set holds the open library's songs.
 const fromOther = (song: Row) => !!song.libraryId && song.libraryId !== app.libraryId
-const libraryTitle = (song: Row) =>
-  fromOther(song)
-    ? `In the ${song.libraryName} library. Saving a set with it copies it into ${app.library?.name ?? 'the set\'s library'}.`
-    : `In the ${song.libraryName} library`
+const canAdd = (song: Row) => app.setsShared || !fromOther(song)
+const libraryTitle = (song: Row) => `In the ${song.libraryName} library`
 const rowKey = (song: Row) => `${song.libraryId ?? app.libraryId}/${song.id}`
 const isSelected = (song: Row) =>
   preview.song?.id === song.id && preview.setUid === null && preview.libraryId === (song.libraryId ?? app.libraryId)
@@ -116,6 +114,7 @@ function open(song: Row) {
 }
 
 function addToSet(song: Row) {
+  if (!canAdd(song)) return
   set.add(song)
   app.notify(`Added "${song.title}" to the set`)
 }
@@ -123,7 +122,7 @@ function addToSet(song: Row) {
 // Enter in the search box adds the top match, then clears the search for the next one.
 function addTopResult(e: KeyboardEvent) {
   if (e.isComposing || !search.value.trim()) return
-  const top = filtered.value[0]
+  const top = filtered.value.find(canAdd)
   if (!top) return
   addToSet(top)
   search.value = ''
@@ -233,6 +232,8 @@ function toEntry(song: Row): SetEntry {
       :clone="toEntry"
       :delay="250"
       :delay-on-touch-only="true"
+      filter=".cant-add"
+      :prevent-on-filter="false"
     >
       <template #item="{ element: song }">
         <li
@@ -240,7 +241,7 @@ function toEntry(song: Row): SetEntry {
           :class="{
             selected: isSelected(song),
             'with-tags': showTags && song.tags?.length,
-            'from-other-library': fromOther(song),
+            'cant-add': !canAdd(song),
           }"
         >
           <div v-if="showTags && song.tags?.length" class="song-main" @click="open(song)">
@@ -259,7 +260,7 @@ function toEntry(song: Row): SetEntry {
             class="song-library"
             :title="libraryTitle(song)"
           >{{ song.libraryName }}</span>
-          <button class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
+          <button v-if="canAdd(song)" class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
         </li>
       </template>
     </draggable>

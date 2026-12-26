@@ -91,17 +91,10 @@ export interface SongInput {
   chordpro?: string | null
 }
 
-/** A song in a set being saved or printed; library_id when it's from another library. */
-export interface SetItemInput {
-  song_id: string
-  key: string
-  library_id?: string
-}
-
 export interface ExportRequest {
   format: ExportFormat
   mode?: ViewMode
-  items?: SetItemInput[]
+  items?: { song_id: string; key: string }[]
   set_id?: string
   all?: boolean
   name?: string
@@ -172,6 +165,8 @@ export const api = {
 
   orgs: () => request<Org[]>('GET', '/api/orgs'),
   createOrg: (name: string) => request<Org>('POST', '/api/orgs', { name }),
+  /** The org's home for sets made with "All libraries" picked (made on first use). */
+  sharedSets: (orgId: string) => request<{ library_id: string }>('POST', `${org(orgId)}/shared-sets`),
   renameOrg: (orgId: string, name: string) => request<Org>('PATCH', `${org(orgId)}`, { name }),
   orgMembers: (orgId: string) => request<OrgMember[]>('GET', `${org(orgId)}/members`),
   addOrgMember: (orgId: string, data: { email: string; role: OrgRole; password?: string; name?: string }) =>
@@ -219,7 +214,7 @@ export const api = {
 
   sets: (libId: string) => request<SetSummary[]>('GET', `${lib(libId)}/sets`),
   set: (libId: string, setId: string) => request<SongSetData>('GET', `${lib(libId)}/sets/${enc(setId)}`),
-  saveSet: (libId: string, name: string, date: string, items: SetItemInput[]) =>
+  saveSet: (libId: string, name: string, date: string, items: { song_id: string; key: string }[]) =>
     request<SongSetData>('POST', `${lib(libId)}/sets`, { name, date, items }),
   deleteSet: (libId: string, setId: string) => request<void>('DELETE', `${lib(libId)}/sets/${enc(setId)}`),
 

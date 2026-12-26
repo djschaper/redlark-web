@@ -543,14 +543,15 @@ def advanced_search(page, base: str, label: str, mobile: bool, snap) -> None:
 
 
 def mixed_set(page, base: str, label: str, mobile: bool, snap, song: str, day: str) -> None:
-    """With "All libraries", add songs from both libraries to a set, then save it: the Youth ministry
-    song is copied into Grace Church (checked), and the set holds Grace Church's songs."""
+    """With "All libraries", add songs from both libraries to a set and save it. The set is kept in
+    the organization's All libraries home and points at each song where it is (checked): nothing is
+    copied into Grace Church."""
     page.goto(f"{base}/")
     page.evaluate("localStorage.removeItem('redlark.unsavedSet')")
     page.reload()
-    picker = page.locator(".songs-library select")
-    picker.select_option(label="All libraries")
+    page.locator(".songs-library select").select_option(label="All libraries")
     page.locator("#song-list .song-library").first.wait_for()
+    page.locator("#set h2 .chip", has_text="All libraries").wait_for()  # the shared home is ready
     for title, library in (("Amazing Grace", "Grace Church"), (song, "Youth ministry")):
         row = page.locator("#songs li.song", has_text=title).filter(has=page.locator(".song-library", has_text=library))
         # The + button only shows on hover on a computer, so press it directly.
@@ -558,24 +559,26 @@ def mixed_set(page, base: str, label: str, mobile: bool, snap, song: str, day: s
     if mobile:
         page.locator(".tab-bar").get_by_role("button", name="Set").click()
     page.locator("#set-song-list .set-song-library", has_text="Youth ministry").wait_for()
-    snap(page, f"{label}-mixed-set.png", f"All libraries: a set with a song from each library, before saving ({label})")
-
     page.locator("#set-date").fill(day, force=True)
     page.locator("#set").get_by_role("button", name="Save", exact=True).click()
-    page.locator(".toast", has_text="Copied").wait_for()
-    page.locator("#set-song-list .set-song-library").first.wait_for(state="detached")
-    snap(page, f"{label}-mixed-set-saved.png", f"Saved: the Youth ministry song was copied into Grace Church ({label})")
+    page.locator(".toast", has_text="in All libraries").wait_for()
+    snap(page, f"{label}-mixed-set.png", f"All libraries: a saved set with a song from each library ({label})")
 
-    lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
-    titles = [s["title"] for s in page.request.get(f"{base}/api/libraries/{lib_id}/songs").json()]
-    if song not in titles:
-        raise SystemExit(f"Saving the set didn't copy {song!r} into Grace Church")
-    sets = page.request.get(f"{base}/api/libraries/{lib_id}/sets").json()
-    saved = next(x for x in sets if x["date"] == day)
-    items = page.request.get(f"{base}/api/libraries/{lib_id}/sets/{saved['id']}").json()["items"]
-    if not all(i["song_id"] for i in items) or len(items) != 2:
-        raise SystemExit(f"The saved set lost a song: {items}")
-    page.goto(f"{base}/")  # a fresh page starts on one library again
+    libs = page.request.get(f"{base}/api/libraries").json()
+    grace, youth = libs[0]["id"], libs[1]["id"]
+    shared = libs[0].get("shared_sets_id")
+    if not shared or any(lib["id"] == shared for lib in libs):
+        raise SystemExit(f"The All libraries home is missing or listed as a library: {libs}")
+    titles = [s["title"] for s in page.request.get(f"{base}/api/libraries/{grace}/songs").json()]
+    if song in titles:
+        raise SystemExit(f"Saving the set copied {song!r} into Grace Church")
+    youth_ids = {s["id"] for s in page.request.get(f"{base}/api/libraries/{youth}/songs").json()}
+    saved = next(x for x in page.request.get(f"{base}/api/libraries/{shared}/sets").json() if x["date"] == day)
+    items = page.request.get(f"{base}/api/libraries/{shared}/sets/{saved['id']}").json()["items"]
+    if len(items) != 2 or items[1]["song_id"] not in youth_ids:
+        raise SystemExit(f"The saved set doesn't point at the Youth ministry song: {items}")
+    page.evaluate("localStorage.removeItem('redlark.allLibraries')")
+    page.goto(f"{base}/")
 
 
 def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:

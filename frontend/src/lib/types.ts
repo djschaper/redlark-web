@@ -91,16 +91,7 @@ export interface SongSetData {
   name: string
   date?: string
   last_modified: string
-  items: SetItem[]  // After saving: the songs that came from other libraries, and whether each was copied in.
-  brought_in?: BroughtIn[]
-}
-
-/** A song from another library in a saved set, now this library's copy (copied: false when it had one). */
-export interface BroughtIn {
-  title: string
-  library_id: string
-  song_id: string
-  copied: boolean
+  items: SetItem[]
 }
 
 export interface LibraryInfo {
@@ -112,6 +103,8 @@ export interface LibraryInfo {
   /** Hosted app: the organization the library belongs to. */
   org_id?: string
   org_name?: string
+  /** Hosted app: the organization's home for sets made with "All libraries" picked, once used. */
+  shared_sets_id?: string
 }
 
 export type OrgRole = 'member' | 'admin' | 'owner'

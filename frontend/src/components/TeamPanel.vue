@@ -54,7 +54,7 @@ function pickPerson(e: Event) {
       <small v-if="teamName" class="team-source">from {{ teamName }}</small>
     </h2>
     <template v-if="!app.isLocal && orgId">
-      <div v-if="app.canEdit" class="team-controls">
+      <div v-if="app.canEditSets" class="team-controls">
         <select class="text-input" aria-label="Start from a team" @change="pickTeam">
           <option value="">From a team…</option>
           <option v-for="t in teams" :key="t.id" :value="t.id">{{ t.name }} ({{ t.people.length }})</option>
@@ -70,7 +70,7 @@ function pickPerson(e: Event) {
           <span class="member-name">{{ m.name }}</span>
           <span v-if="!m.user_id" class="role">guest</span>
           <button
-            v-if="app.canEdit"
+            v-if="app.canEditSets"
             class="roster-remove"
             :aria-label="`Take ${m.name} off this set`"
             :title="`Take ${m.name} off this set`"
@@ -80,7 +80,7 @@ function pickPerson(e: Event) {
           </button>
         </li>
         <li v-if="!set.roster.length" class="drop-hint">
-          {{ app.canEdit ? 'Pick a team or add people for this set.' : 'No one is on this set yet.' }}
+          {{ app.canEditSets ? 'Pick a team or add people for this set.' : 'No one is on this set yet.' }}
         </li>
       </ul>
     </template>

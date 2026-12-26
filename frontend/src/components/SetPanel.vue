@@ -27,7 +27,7 @@ const busy = ref(false)
 
 // Also on first load of /sets, once the library is known (the list used to stay empty until a click).
 watch(
-  () => [props.showOpen, app.libraryId] as const,
+  () => [props.showOpen, app.setsLibraryId] as const,
   ([open, lib]) => open && lib && showSets(),
   { immediate: true },
 )
@@ -42,7 +42,7 @@ async function showSets() {
   opening.value = true
   setsLoading.value = true
   try {
-    sets.value = await api.sets(app.libraryId)
+    sets.value = await api.sets(app.setsLibraryId)
   } catch (e) {
     app.fail(e)
   } finally {
@@ -65,7 +65,7 @@ const dateInput = ref<HTMLInputElement | null>(null)
 function onSaveShortcut(e: KeyboardEvent) {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return
   e.preventDefault()
-  if (!app.canEdit || set.saving) return
+  if (!app.canEditSets || set.saving) return
   if (set.dirty && set.entries.length && !set.date) {
     dateInput.value?.focus()
     app.notify("Pick the set's date to save it")
@@ -92,7 +92,7 @@ function onKey(e: SetEntry, k: string) {
   if (preview.setUid === e.uid) preview.key = k
 }
 
-// A song picked from another library ("All libraries") says which; saving copies it into this one.
+// A song from another library than the open one (a set made with "All libraries") says which.
 function otherLibrary(e: SetEntry): string {
   if (!e.libraryId || e.libraryId === app.libraryId) return ''
   return app.libraries.find((l) => l.id === e.libraryId)?.name ?? 'Another library'
@@ -134,7 +134,7 @@ async function doExport(format: ExportFormat, mode: ViewMode = app.view) {
   exportOpen.value = false
   busy.value = true
   try {
-    const file = await api.export(app.libraryId, {
+    const file = await api.export(app.setsLibraryId, {
       format,
       mode,
       items: set.items(),
@@ -153,7 +153,7 @@ async function doExport(format: ExportFormat, mode: ViewMode = app.view) {
 async function doPrint() {
   busy.value = true
   try {
-    const html = await api.exportText(app.libraryId, {
+    const html = await api.exportText(app.setsLibraryId, {
       format: 'html',
       mode: app.view,
       items: set.items(),
@@ -219,6 +219,11 @@ function onChange() {
   <div id="set" class="panel">
     <h2>
       Set
+      <span
+        v-if="app.setsShared"
+        class="chip"
+        title="Sets made with All libraries picked can hold songs from every library"
+      >All libraries</span>
       <span v-if="set.dirty && set.entries.length" class="chip warn">Unsaved</span>
       <span v-if="busy" class="mini-loader"></span>
       <span class="spacer"></span>
@@ -241,7 +246,7 @@ function onChange() {
           <button
             class="btn"
             :title="saveTitle"
-            :disabled="!set.canSave || set.saving || !app.canEdit"
+            :disabled="!set.canSave || set.saving || !app.canEditSets"
             @click="set.save()"
           >
             Save
@@ -274,7 +279,7 @@ function onChange() {
               <span
                 v-if="otherLibrary(e)"
                 class="set-song-library"
-                :title="`From the ${otherLibrary(e)} library. Saving the set copies it into ${app.library?.name ?? 'this library'}.`"
+                :title="`From the ${otherLibrary(e)} library`"
               >{{ otherLibrary(e) }}</span>
               <select
                 class="key"

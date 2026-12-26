@@ -11,6 +11,7 @@ const LS_VIEW = 'redlark.view'
 const LS_LIB = 'redlark.library' // the library last open
 const LS_DEFAULT_LIB = 'redlark.defaultLibrary' // the library to open first, chosen on the Libraries page
 const LS_SONG_LIST = 'redlark.songList'
+const LS_ALL = 'redlark.allLibraries' // "All libraries" picked in the Songs panel
 const LS_LAYOUT = 'redlark.layout' // song preview layout
 
 function lsGet(key: string): string | null {
@@ -69,7 +70,9 @@ export const useAppStore = defineStore('app', () => {
   const songSearchField = ref<SearchField>('all')
   // "All libraries" picked in the Songs panel's library picker: the song list shows every library's
   // songs. libraryId stays the library the set, new songs and the other pages work on.
-  const songsFromAll = ref(false)
+  const songsFromAll = ref(lsGet(LS_ALL) === '1')
+  // Hosted app: the organization's home for sets made with "All libraries" picked (made on first use).
+  const sharedSetsId = ref('')
   // Other libraries' song lists, loaded when the song list shows all libraries.
   const librarySongs = ref<Record<string, SongSummary[]>>({})
   const toast = ref<{ text: string; error: boolean } | null>(null)
@@ -80,6 +83,16 @@ export const useAppStore = defineStore('app', () => {
   const library = computed(() => libraries.value.find((l) => l.id === libraryId.value) ?? null)
   const canEdit = computed(() => !!library.value && library.value.role !== 'viewer')
   const needsLogin = computed(() => info.value?.mode === 'server' && !info.value.user)
+  // Where the Set panel's sets live: the open library, or with "All libraries" the organization's
+  // own home for them, whose sets can hold songs from any of its libraries.
+  const setsShared = computed(() => songsFromAll.value && libraries.value.length > 1 && !!sharedSetsId.value)
+  const setsLibraryId = computed(() => (setsShared.value ? sharedSetsId.value : libraryId.value))
+  // The server lets anyone who can edit one of the org's libraries edit its shared sets.
+  const canEditSets = computed(() =>
+    setsShared.value
+      ? libraries.value.some((l) => l.org_id === library.value?.org_id && l.role !== 'viewer')
+      : canEdit.value,
+  )
 
   watch(theme, (v) => lsSet(LS_THEME, v))
   // Settings > Colors: the color theme and chord color on the page. After App.vue's own dark-mode
@@ -89,6 +102,23 @@ export const useAppStore = defineStore('app', () => {
   watch(view, (v) => lsSet(LS_VIEW, v))
   watch(layout, (v) => lsSet(LS_LAYOUT, v))
   watch(songListMode, (v) => lsSet(LS_SONG_LIST, v))
+  watch(songsFromAll, (v) => lsSet(LS_ALL, v ? '1' : ''))
+  // Find (or make) the shared sets home when "All libraries" is picked in the hosted app.
+  watch(
+    [songsFromAll, library, () => libraries.value.length],
+    async ([all, lib, count]) => {
+      sharedSetsId.value = lib?.shared_sets_id || ''
+      if (!all || !lib?.org_id || count < 2 || lib.shared_sets_id || isLocal.value) return
+      try {
+        const { library_id } = await api.sharedSets(lib.org_id)
+        for (const l of libraries.value) if (l.org_id === lib.org_id) l.shared_sets_id = library_id
+        if (library.value?.org_id === lib.org_id) sharedSetsId.value = library_id
+      } catch (e) {
+        fail(e)
+      }
+    },
+    { immediate: true },
+  )
   watch(libraryId, (v) => {
     if (v) lsSet(LS_LIB, v)
     if (isLocal.value && v && info.value?.active_library !== v) {
@@ -174,7 +204,7 @@ export const useAppStore = defineStore('app', () => {
 
   return {
     info, libraries, libraryId, defaultLibraryId, songs, songsLoading, theme, dark, view, layout, highlightChords, songListMode, songSearch, toast,
-    songSearchField, songsFromAll, librarySongs,
+    songSearchField, songsFromAll, librarySongs, sharedSetsId, setsShared, setsLibraryId, canEditSets,
     isLocal, user, library, canEdit, needsLogin,
     load, loadLibraries, loadSongs, loadLibrarySongs, logout, notify, fail,
   }

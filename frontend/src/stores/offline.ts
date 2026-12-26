@@ -239,9 +239,18 @@ export const useOfflineStore = defineStore('offline', () => {
         files.forEach((u) => wantedFiles.add(u))
         saves.push({ id: lib.id, name: lib.name, songs: info.songs, sets: info.sets, files: files.length })
       }
+      // Each organization's sets made with "All libraries" (their songs are saved with their libraries),
+      // when any of its libraries is kept on this device.
+      const shared = new Set(
+        libraries.filter((l) => l.shared_sets_id && libraryMode(l.id) !== 'off').map((l) => l.shared_sets_id!),
+      )
+      for (const id of shared) {
+        await saveRead<SetSummary[]>(reads, `${libraryBase(id)}/sets`)
+        libInfo[id] = await saveLibrary(reads, { id, name: 'All libraries' } as LibraryInfo, libInfo[id])
+      }
       // Libraries this account can no longer open are forgotten.
       for (const id of Object.keys(libInfo)) {
-        if (!libraries.some((l) => l.id === id)) {
+        if (!libraries.some((l) => l.id === id) && !shared.has(id)) {
           await forgetLibrary(reads, id)
           delete libInfo[id]
         }
