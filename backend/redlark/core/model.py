@@ -115,3 +115,4 @@ class SongSet:
     name: str
     items: list[SetItem] = field(default_factory=list)
     last_modified: str = ""
+    date: str = ""  # the day the set is for, YYYY-MM-DD ("" for an old set with none)

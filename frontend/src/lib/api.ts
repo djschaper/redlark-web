@@ -212,8 +212,8 @@ export const api = {
 
   sets: (libId: string) => request<SetSummary[]>('GET', `${lib(libId)}/sets`),
   set: (libId: string, setId: string) => request<SongSetData>('GET', `${lib(libId)}/sets/${enc(setId)}`),
-  saveSet: (libId: string, name: string, items: { song_id: string; key: string }[]) =>
-    request<SongSetData>('POST', `${lib(libId)}/sets`, { name, items }),
+  saveSet: (libId: string, name: string, date: string, items: { song_id: string; key: string }[]) =>
+    request<SongSetData>('POST', `${lib(libId)}/sets`, { name, date, items }),
   deleteSet: (libId: string, setId: string) => request<void>('DELETE', `${lib(libId)}/sets/${enc(setId)}`),
 
   exportSong: (libId: string, songId: string, format: ExportFormat, key: string, mode: ViewMode) =>

@@ -75,6 +75,7 @@ export interface TagCount {
 export interface SetSummary {
   id: string
   name: string
+  date?: string // YYYY-MM-DD, '' for an old set with none (missing from an older server)
   last_modified: string
 }
 
@@ -88,6 +89,7 @@ export interface SetItem {
 export interface SongSetData {
   id: string
   name: string
+  date?: string
   last_modified: string
   items: SetItem[]
 }

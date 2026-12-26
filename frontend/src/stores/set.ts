@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api } from '../lib/api'
 import { isValidKey } from '../lib/chords'
+import { hasOwnName, nameForDate, savedName } from '../lib/setName'
 import type { Person, SongSummary } from '../lib/types'
 import { readUnsavedSet, unsavedSetFor, writeUnsavedSet } from '../lib/unsavedSet'
 import { useAppStore } from './app'
@@ -17,7 +18,9 @@ let nextUid = 1
 
 /** The set being edited in the Set panel (v1 home.js set logic). */
 export const useSetStore = defineStore('set', () => {
-  const name = ref('')
+  const name = ref('') // as typed; follows the date until changed (see lib/setName)
+  const date = ref('') // the day the set is for, YYYY-MM-DD
+  const naming = ref(false) // the name box is open: the set has (or is getting) a name of its own
   const entries = ref<SetEntry[]>([])
   const dirty = ref(false)
   const saving = ref(false)
@@ -28,7 +31,31 @@ export const useSetStore = defineStore('set', () => {
 
   const allKeysSet = computed(() => entries.value.every((e) => isValidKey(e.key)))
   const canExport = computed(() => entries.value.length > 0 && allKeysSet.value)
-  const canSave = computed(() => dirty.value && !!name.value.trim() && canExport.value)
+  const saveName = computed(() => savedName(name.value, date.value))
+  const canSave = computed(() => dirty.value && !!date.value && !!saveName.value && canExport.value)
+
+  // The last date picked: a date box cleared on the way to typing a new one leaves the name alone.
+  let namedFor = ''
+  function setDate(d: string) {
+    if (d === date.value) return
+    if (d) {
+      name.value = nameForDate(name.value, namedFor, d)
+      namedFor = d
+    }
+    date.value = d
+    dirty.value = true
+  }
+
+  function customizeName() {
+    naming.value = true
+  }
+
+  /** Back to the date as the name, with the name box closed. */
+  function useDateAsName() {
+    if (name.value !== date.value) dirty.value = true
+    name.value = date.value
+    naming.value = false
+  }
 
   function add(song: SongSummary, key = '') {
     const entry = { uid: nextUid++, songId: song.id, title: song.title, key: key || song.key || '' }
@@ -70,6 +97,9 @@ export const useSetStore = defineStore('set', () => {
 
   function clear() {
     name.value = ''
+    date.value = ''
+    namedFor = ''
+    naming.value = false
     rosterTeamId.value = null
     roster.value = []
     entries.value = []
@@ -86,6 +116,9 @@ export const useSetStore = defineStore('set', () => {
       .map((i) => ({ uid: nextUid++, songId: i.song_id!, title: titles.get(i.song_id!)!, key: i.key }))
     const missing = data.items.filter((i) => !i.song_id || !titles.has(i.song_id)).map((i) => i.name)
     name.value = data.name
+    date.value = data.date || ''
+    namedFor = date.value
+    naming.value = hasOwnName(data.name, date.value)
     rosterTeamId.value = null
     roster.value = []
     if (app.library?.org_id) {
@@ -106,7 +139,8 @@ export const useSetStore = defineStore('set', () => {
     const app = useAppStore()
     saving.value = true
     try {
-      const saved = await api.saveSet(app.libraryId, name.value.trim(), items())
+      const saved = await api.saveSet(app.libraryId, saveName.value, date.value, items())
+      name.value = saved.name
       if (app.library?.org_id) {
         await api.saveRoster(app.libraryId, saved.id, {
           team_id: rosterTeamId.value,
@@ -114,7 +148,7 @@ export const useSetStore = defineStore('set', () => {
         })
       }
       dirty.value = false
-      app.notify(`Saved set "${name.value.trim()}"`)
+      app.notify(`Saved set "${saved.name}"`)
       app.loadSongs() // refresh "last set" dots
     } catch (e) {
       app.fail(e)
@@ -184,6 +218,12 @@ export const useSetStore = defineStore('set', () => {
 
   return {
     name,
+    date,
+    naming,
+    saveName,
+    setDate,
+    customizeName,
+    useDateAsName,
     entries,
     dirty,
     saving,

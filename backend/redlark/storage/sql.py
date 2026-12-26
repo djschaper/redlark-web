@@ -15,7 +15,7 @@ from ..core.opensong import now_iso, stable_uuid
 from ..core.tags import TAG_FIELD, parse_tags
 from ..db.models import AttachmentRow, Library, SetItemRow, SetRow, SongRow
 from .attachments import Attachment, AttachmentConfig, AttachmentError, clean_filename, receive, unique_name
-from .base import NotFound, SetSummary, SongSummary
+from .base import NotFound, SetSummary, SongSummary, set_date, sort_sets, with_date
 
 _SONG_COLS = (
     "title",
@@ -167,11 +167,15 @@ class SqlStore:
     def list_sets(self) -> list[SetSummary]:
         with self.sessions() as db:
             rows = db.execute(
-                select(SetRow.id, SetRow.name, SetRow.last_modified)
-                .where(SetRow.library_id == self.library_id)
-                .order_by(SetRow.name.desc())
+                select(SetRow.id, SetRow.name, SetRow.last_modified, SetRow.set_date).where(
+                    SetRow.library_id == self.library_id
+                )
             ).all()
-            return [SetSummary(*r) for r in rows]
+            out = []
+            for set_id, name, modified, stored in rows:
+                d = set_date(name, stored or "")
+                out.append(SetSummary(set_id, name, modified, d.isoformat() if d else ""))
+            return sort_sets(out)
 
     def get_set(self, set_id: str) -> SongSet:
         with self.sessions() as db:
@@ -185,7 +189,7 @@ class SqlStore:
                 items.append(
                     SetItem(name=name, key=it.key, type=it.type, song_id=it.song_id or "", attrs=it.attrs or {})
                 )
-            return SongSet(name=row.name, items=items, last_modified=row.last_modified)
+            return with_date(SongSet(name=row.name, items=items, last_modified=row.last_modified, date=row.set_date))
 
     def save_set(self, song_set: SongSet, set_id: str | None = None, *, keep_timestamp: bool = False) -> str:
         self._check_writable()
@@ -200,6 +204,7 @@ class SqlStore:
                     row = SetRow(library_id=self.library_id)
                     db.add(row)
             row.name = song_set.name
+            row.set_date = with_date(song_set).date
             row.last_modified = song_set.last_modified if keep_timestamp and song_set.last_modified else now_iso()
             row.items.clear()
             db.flush()

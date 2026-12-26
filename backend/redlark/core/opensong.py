@@ -342,11 +342,12 @@ def parse_set_xml(xml: str | bytes, name: str) -> SongSet:
                 attrs=attrs,
             )
         )
-    return SongSet(name=name, items=items)
+    # ``date`` is Redlark's own attribute; OpenSong ignores it.
+    return SongSet(name=name, items=items, date=root.get("date", ""))
 
 
 def set_to_xml(song_set: SongSet, default_path: str = "/") -> str:
-    root = ET.Element("set")
+    root = ET.Element("set", {"date": song_set.date} if song_set.date else {})
     groups = ET.SubElement(root, "slide_groups")
     for item in song_set.items:
         attrs = {"name": item.name, "type": item.type or "song", "presentation": "", "path": default_path}

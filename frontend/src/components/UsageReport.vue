@@ -48,8 +48,8 @@ async function print() {
   <section class="usage-report">
     <h3>Song usage</h3>
     <p class="muted">
-      Songs used in sets between two dates, with their CCLI numbers, for reporting to CCLI. Sets are
-      dated by their names, like "2026-10-25".
+      Songs used in sets between two dates, with their CCLI numbers, for reporting to CCLI. Each set
+      counts on the date picked for it in the Set panel.
     </p>
     <div class="row">
       <label>From <input v-model="start" class="text-input" type="date" :max="end" /></label>
@@ -115,8 +115,8 @@ async function print() {
 
       <details v-if="report.undated_sets.length" class="usage-details">
         <summary>
-          {{ report.undated_sets.length }} {{ report.undated_sets.length === 1 ? 'set has' : 'sets have' }} no date in
-          the name and {{ report.undated_sets.length === 1 ? "isn't" : "aren't" }} included
+          {{ report.undated_sets.length }} {{ report.undated_sets.length === 1 ? 'set has' : 'sets have' }} no date and
+          {{ report.undated_sets.length === 1 ? "isn't" : "aren't" }} included. Open one and pick its date to count it.
         </summary>
         <ul>
           <li v-for="n in report.undated_sets" :key="n">{{ n }}</li>

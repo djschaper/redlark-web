@@ -36,7 +36,9 @@ def manifest(access: LibraryAccess = Depends(library_access)):
     uuids = {s.id: s.uuid for s in songs}
     return {
         "songs": [asdict(s) for s in songs],
-        "sets": [asdict(s) for s in access.store.list_sets()],
+        # Only the fields a desktop app of any version knows (it makes a SetSummary of each); it gets
+        # a set's date with the set itself.
+        "sets": [{"id": s.id, "name": s.name, "last_modified": s.last_modified} for s in access.store.list_sets()],
         # Attachments are matched by their song's uuid and their file name.
         "attachments": [
             {
@@ -146,7 +148,9 @@ def put_raw_set(data: dict, access: LibraryAccess = Depends(editable_library)):
         item = SetItem(name=raw.get("name", ""), key=raw.get("key", ""), type=raw.get("type", "song"), attrs=attrs)
         item.song_id = store.find_song_id(uuid=uuid, title=item.name) or ""
         items.append(item)
-    s = SongSet(name=data["name"], items=items, last_modified=data.get("last_modified", ""))
+    s = SongSet(
+        name=data["name"], items=items, last_modified=data.get("last_modified", ""), date=str(data.get("date") or "")
+    )
     existing = next((x.id for x in store.list_sets() if x.name == s.name), None)
     return {"id": store.save_set(s, existing, keep_timestamp=True)}
 

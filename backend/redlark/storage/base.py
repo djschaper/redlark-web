@@ -30,6 +30,7 @@ class SetSummary:
     id: str
     name: str
     last_modified: str = ""
+    date: str = ""  # YYYY-MM-DD, or "" for a set with no date
 
 
 class LibraryStore(Protocol):
@@ -80,11 +81,34 @@ def parse_set_date(name: str) -> date | None:
         return None
 
 
+def set_date(name: str, stored: str = "") -> date | None:
+    """A set's date: the one saved with it, else one at the start of its name (sets saved before
+    sets had their own date, or by an older Redlark)."""
+    if stored:
+        try:
+            return date.fromisoformat(stored.strip())
+        except ValueError:
+            pass
+    return parse_set_date(name)
+
+
+def with_date(song_set: SongSet) -> SongSet:
+    """``song_set`` with its date in YYYY-MM-DD form, taken from its name when it came without one."""
+    d = set_date(song_set.name, song_set.date)
+    song_set.date = d.isoformat() if d else ""
+    return song_set
+
+
+def sort_sets(sets: list[SetSummary]) -> list[SetSummary]:
+    """Newest date first; sets with no date after them, by name."""
+    return sorted(sets, key=lambda s: (bool(s.date), s.date, s.name), reverse=True)
+
+
 def recent_sets(sets: list[SetSummary], limit: int) -> list[SetSummary]:
-    """The ``limit`` newest sets: by the date in the name (planned ones first), else the day last changed."""
+    """The ``limit`` newest sets: by the set's date (planned ones first), else the day last changed."""
 
     def when(s: SetSummary) -> str:
-        d = parse_set_date(s.name)
+        d = set_date(s.name, s.date)
         return d.isoformat() if d else (s.last_modified or "")[:10]
 
     return sorted(sets, key=lambda s: (when(s), s.name), reverse=True)[:limit]
@@ -99,10 +123,10 @@ class Recency:
 def song_recency(store: LibraryStore, today: date | None = None) -> dict[str, Recency]:
     """For each song id, the most recent past dated set it appeared in (v1 'recent' dot)."""
     today = today or date.today()
-    dated = [s for s in store.list_sets() if (d := parse_set_date(s.name)) is not None and d <= today]
-    dated.sort(key=lambda s: s.name, reverse=True)
+    dated = [(d, s) for s in store.list_sets() if (d := set_date(s.name, s.date)) is not None and d <= today]
+    dated.sort(key=lambda x: (x[0], x[1].name), reverse=True)
     result: dict[str, Recency] = {}
-    for idx, summary in enumerate(dated):
+    for idx, (_, summary) in enumerate(dated):
         try:
             song_set = store.get_set(summary.id)
         except NotFound:

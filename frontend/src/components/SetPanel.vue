@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
 import { api, printHtml, saveBlob } from '../lib/api'
 import { ALL_KEYS, isValidKey, keyOptions } from '../lib/chords'
+import { setLabel } from '../lib/setName'
 import type { ExportFormat, SetSummary, ViewMode } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
@@ -33,7 +34,8 @@ watch(
 
 const filteredSets = computed(() => {
   const q = setFilter.value.trim().toLowerCase()
-  return q ? sets.value.filter((s) => s.name.toLowerCase().includes(q)) : sets.value
+  if (!q) return sets.value
+  return sets.value.filter((s) => setLabel(s.name, s.date || '').toLowerCase().includes(q))
 })
 
 async function showSets() {
@@ -58,15 +60,15 @@ async function loadSet(s: SetSummary) {
   }
 }
 
-// Ctrl/Cmd+S saves the set (same rules as the save button); with no name yet, jump to the name box.
-const nameInput = ref<HTMLInputElement | null>(null)
+// Ctrl/Cmd+S saves the set (same rules as the save button); with no date yet, jump to the date box.
+const dateInput = ref<HTMLInputElement | null>(null)
 function onSaveShortcut(e: KeyboardEvent) {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return
   e.preventDefault()
   if (!app.canEdit || set.saving) return
-  if (set.dirty && set.entries.length && !set.name.trim()) {
-    nameInput.value?.focus()
-    app.notify('Name the set to save it')
+  if (set.dirty && set.entries.length && !set.date) {
+    dateInput.value?.focus()
+    app.notify("Pick the set's date to save it")
     return
   }
   if (set.canSave) set.save()
@@ -94,7 +96,33 @@ function keysFor(e: SetEntry) {
   return isValidKey(e.key) ? keyOptions(e.key) : ALL_KEYS
 }
 
-const setName = computed(() => set.name.trim() || 'Full Set')
+const setName = computed(() => set.saveName || 'Full Set')
+
+// The save button says what's missing when only the date is.
+const saveTitle = computed(() =>
+  set.dirty && set.entries.length && !set.date ? "Pick the set's date to save it" : 'Save set (Ctrl+S)',
+)
+
+// A name cleared out goes back to the date it defaults to.
+function onNameBlur() {
+  if (!set.name.trim() && set.date) set.useDateAsName()
+}
+
+const nameInput = ref<HTMLInputElement | null>(null)
+async function customizeName() {
+  set.customizeName()
+  await nextTick()
+  nameInput.value?.focus()
+}
+
+// The date shows as YYYY-MM-DD in the box; the browser's own calendar opens from anywhere on it.
+function openPicker(e: Event) {
+  try {
+    ;(e.target as HTMLInputElement).showPicker?.()
+  } catch {
+    /* already open, or the browser opens it by itself */
+  }
+}
 
 async function doExport(format: ExportFormat, mode: ViewMode = app.view) {
   exportOpen.value = false
@@ -194,15 +222,31 @@ function onChange() {
     <div class="slider" :class="{ opening }">
       <div class="slide" id="edit-set-view">
         <div class="toolbar" id="edit-set-tools">
-          <input id="set-name" ref="nameInput" v-model="set.name" class="text-input" type="text" placeholder="Unsaved set"
-            aria-label="Set name" @input="set.dirty = true" />
+          <label class="date-field text-input" :class="{ empty: !set.date }" title="The set's date">
+            <Icon name="calendar" />
+            <span class="date-text">{{ set.date || 'Pick a date' }}</span>
+            <input id="set-date" ref="dateInput" type="date" :value="set.date" aria-label="Set date" required
+              @input="set.setDate(($event.target as HTMLInputElement).value)" @click="openPicker" />
+          </label>
+          <button v-if="!set.naming" class="dark-button" title="Customize the set name" aria-label="Customize the set name"
+            @click="customizeName">
+            <Icon name="pen" />
+          </button>
           <button
             class="btn"
-            title="Save set (Ctrl+S)"
+            :title="saveTitle"
             :disabled="!set.canSave || set.saving || !app.canEdit"
             @click="set.save()"
           >
             Save
+          </button>
+        </div>
+        <div v-if="set.naming" class="toolbar" id="set-name-tools">
+          <input id="set-name" ref="nameInput" v-model="set.name" class="text-input" type="text"
+            :placeholder="set.date || 'Set name'" aria-label="Set name" @input="set.dirty = true" @blur="onNameBlur" />
+          <button v-if="set.date" class="dark-button" title="Name the set by its date" aria-label="Name the set by its date"
+            @mousedown.prevent @click="set.useDateAsName()">
+            <Icon name="xmark" />
           </button>
         </div>
         <draggable
@@ -276,7 +320,7 @@ function onChange() {
         <ul id="set-list" class="object-list">
           <div v-if="setsLoading" class="loader"></div>
           <li v-for="s in filteredSets" :key="s.id" class="set" @click="loadSet(s)">
-            <ScrollTitle :text="s.name" />
+            <ScrollTitle :text="setLabel(s.name, s.date || '')" />
           </li>
           <li v-if="!setsLoading && !filteredSets.length" class="drop-hint">No sets</li>
         </ul>
@@ -322,6 +366,54 @@ function onChange() {
   flex-grow: 1;
   min-width: 0;
   font-weight: 500;
+}
+
+.date-field {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.date-field .icon {
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+
+.date-field.empty .date-text {
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.date-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+/* The browser's date box, invisible over the whole field so a click or tap anywhere opens its calendar. */
+.date-field input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.date-field input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  cursor: pointer;
 }
 
 #set-song-list {
