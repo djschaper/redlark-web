@@ -14,10 +14,6 @@ import Icon from './Icon.vue'
 import SheetMusic from './SheetMusic.vue'
 import SongSheet from './SongSheet.vue'
 import SongToolbar from './SongToolbar.vue'
-import TagChips from './TagChips.vue'
-
-// A tag clicked in the song view searches the song list for it.
-const emit = defineEmits<{ searchTag: [tag: string] }>()
 
 const app = useAppStore()
 const preview = usePreviewStore()
@@ -285,13 +281,6 @@ function edit() {
         <p v-if="otherLibrary && !fs.active.value" class="preview-library">
           <Icon name="bookOpen" /> In the {{ otherLibrary.name }} library
         </p>
-        <TagChips
-          v-if="!fs.active.value && preview.song.tags?.length"
-          class="preview-tags"
-          :tags="preview.song.tags"
-          clickable
-          @pick="(t) => emit('searchTag', t)"
-        />
         <AudioBar v-if="audioFiles.length" :files="audioFiles" :url-for="fileUrl" />
         <div
           ref="swipeEl"
@@ -352,9 +341,6 @@ function edit() {
   color: var(--sheet-fg);
 }
 
-.preview-tags {
-  padding: 8px 12px 0;
-}
 
 .preview-library {
   margin: 0;
