@@ -250,6 +250,12 @@ function edit() {
             <Icon name="chevronRight" />
           </button>
         </nav>
+        <!-- The song sheet here has no title of its own, so a song opened outside a set gets one up top. -->
+        <div v-else class="set-nav song-titlebar">
+          <span class="set-nav-label">
+            <span class="set-nav-title">{{ preview.song.title }}</span>
+          </span>
+        </div>
         <SongToolbar
           :song-key="preview.key"
           :original-key="preview.song.key"
@@ -263,6 +269,9 @@ function edit() {
           :sheet-music="showSheet && pdfFiles.length > 0"
           can-fit
           :fit="app.layout === 'fit'"
+          :tempo="preview.song.tempo"
+          :time-sig="preview.song.time_sig"
+          :capo="preview.song.capo"
           @update:fit="(f) => (app.layout = f ? 'fit' : 'standard')"
           @update:sheet-music="(v) => (showSheet = v)"
           @update:song-key="preview.changeKey"
@@ -307,6 +316,7 @@ function edit() {
                 :mode="app.view"
                 :fit="app.layout === 'fit'"
                 :highlight-chords="app.highlightChords"
+                :details="false"
               />
             </div>
           </div>
@@ -420,8 +430,9 @@ function edit() {
   }
 }
 
+/* The song starts right under the toolbar: its first section brings its own space above. */
 .sheet-scroll .song-sheet {
-  padding: 16px 24px;
+  padding: 0 24px 16px;
 }
 
 /* Fit layout: the song is sized to this box, so it never scrolls, and the margins stay small. */
@@ -430,7 +441,7 @@ function edit() {
 }
 
 .sheet-scroll .song-sheet.fit {
-  padding: 8px 14px;
+  padding: 0 14px 8px;
 }
 
 /* Full screen: the Fullscreen API, or the CSS fallback that covers the window. */
@@ -444,13 +455,13 @@ function edit() {
   position: static;
 }
 
-/* Fit sets its own size on the song content, so this only enlarges its title, key and tempo. */
+/* Larger text in the standard layout (Fit sets its own size on the song content). */
 #preview-window.is-fullscreen .song-sheet {
   font-size: 1.2em;
 }
 
 #preview-window.is-fullscreen .song-sheet:not(.fit) {
-  padding: 12px 24px;
+  padding: 0 24px 12px;
 }
 
 .set-nav {
@@ -505,6 +516,11 @@ function edit() {
   font-variant-numeric: tabular-nums;
 }
 
+.song-titlebar {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
 .set-nav-title {
   font-weight: 600;
   overflow: hidden;
@@ -527,7 +543,7 @@ function edit() {
     font-size: 18px;
   }
   .sheet-scroll .song-sheet {
-    padding: 12px 14px;
+    padding: 0 14px 12px;
   }
 }
 </style>

@@ -61,6 +61,12 @@ SONGS = [
     ),
 ]
 
+# Tempo, time, capo and copyright on the song the song preview pictures open, so they show where
+# those go: the toolbar in the app, the sheet's header and footer when printed or exported.
+SAMPLE_DETAILS = {
+    "Amazing Grace": {"tempo": "80", "time_sig": "3/4", "capo": "2", "copyright": "Public domain"},
+}
+
 MEMBERS = [
     ("sam@example.org", "Sam Lee", "editor"),
     ("jordan@example.org", "Jordan Park", "editor"),
@@ -274,6 +280,7 @@ def seed(base: str) -> None:
                         "ccli": ccli,
                         "lyrics": lyrics,
                         "tags": SAMPLE_TAGS.get(title, []),
+                        **SAMPLE_DETAILS.get(title, {}),
                     },
                 )
             )["id"]
@@ -616,7 +623,8 @@ def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:
 
 
 def song_layouts(page, base: str, label: str, mobile: bool, snap, standard: bool = True) -> None:
-    """The first song of the set in the standard layout, then with Fit on (and in Lyrics on a computer)."""
+    """The first song of the set in the standard layout and full screen, then with Fit on (and in Lyrics
+    on a computer). On a computer also a song opened from the song list, and the song printed."""
     page.goto(f"{base}/sets")
     page.locator("#set-list li.set", has_text=SET_NAME).click()
     page.locator("#set-song-list li.song").first.locator(".song-title-container").click()
@@ -628,12 +636,51 @@ def song_layouts(page, base: str, label: str, mobile: bool, snap, standard: bool
         page.locator(".song-sheet:not(.fit)").wait_for()
     if standard:
         snap(target, f"{label}-song-standard.png", f"Song preview, standard layout ({label})")
+        toolbar = page.locator(".song-toolbar")
+        toolbar.get_by_role("button", name="Full screen", exact=True).click()
+        page.locator("#preview-window.is-fullscreen").wait_for()
+        snap(page, f"{label}-song-fullscreen.png", f"Full screen: the song and what's needed to play it ({label})")
+        toolbar.get_by_role("button", name="Exit full screen", exact=True).click()
+        page.locator("#preview-window:not(.is-fullscreen)").wait_for()
     fit_button.click()
     page.locator(".song-sheet.fit").wait_for()
     snap(target, f"{label}-song-fit.png", f"Song preview with Fit on: the whole song at once ({label})")
     if not mobile:
         page.locator(".song-toolbar").get_by_role("button", name="Lyrics", exact=True).click()
         snap(target, f"{label}-song-fit-lyrics.png", "Fit in the Lyrics view (desktop)")
+        if standard:
+            page.locator(".song-toolbar").get_by_role("button", name="Chords", exact=True).click()
+            song_from_list(page, base, snap)
+            printed_song(page, base, label, snap)
+
+
+def song_from_list(page, base: str, snap) -> None:
+    """A song opened from the song list (not a set): its title sits in the bar above the toolbar."""
+    page.goto(f"{base}/")
+    page.locator("#song-list li.song", has_text="Be Thou My Vision").locator(".song-title-container").click()
+    page.locator("#preview .song-titlebar", has_text="Be Thou My Vision").wait_for()
+    snap(page.locator("#preview"), "desktop-song-from-list.png", "A song opened from the song list (desktop)")
+
+
+def printed_song(page, base: str, label: str, snap) -> None:
+    """What Print and PDF make of one song: the title, key, tempo, time and capo, and the copyright."""
+    lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
+    songs = page.request.get(f"{base}/api/libraries/{lib_id}/songs").json()
+    song = next(s for s in songs if s["title"] == "Amazing Grace")
+    body = {
+        "format": "html",
+        "items": [{"song_id": song["id"], "key": song.get("key") or "G"}],
+        "combine": True,
+        "print_layout": True,
+    }
+    doc = page.request.post(f"{base}/api/libraries/{lib_id}/export", data=body).text()
+    printed = page.context.new_page()
+    printed.set_viewport_size({"width": 816, "height": 1056})  # Letter at 96 px per inch
+    printed.emulate_media(media="print")
+    printed.set_content(doc, wait_until="load")
+    printed.wait_for_function("window.__REDLARK_READY__ === true")
+    snap(printed, f"{label}-print-song.png", "Printed page and PDF of one song: header and copyright kept")
+    printed.close()
 
 
 def open_first_song(page, base: str) -> None:

@@ -21,6 +21,10 @@ const props = withDefaults(
     /** Show the fit-the-whole-song switch (live preview only). */
     canFit?: boolean
     fit?: boolean
+    /** Song details shown under the buttons (the live preview's song sheet leaves them out). */
+    tempo?: string
+    timeSig?: string
+    capo?: string
   }>(),
   {
     info: '',
@@ -32,6 +36,9 @@ const props = withDefaults(
     sheetMusic: false,
     canFit: false,
     fit: false,
+    tempo: '',
+    timeSig: '',
+    capo: '',
   },
 )
 
@@ -50,6 +57,18 @@ const emit = defineEmits<{
 const options = computed(() => keyOptions(props.originalKey || props.songKey))
 const showKey = computed(() => props.mode === 'chords' && !!props.songKey)
 const menuOpen = ref(false)
+
+// Tempo, time and capo, for playing: in the Chords view and with the sheet music, like the old sheet header.
+const details = computed(() => {
+  if (props.mode !== 'chords' && !props.sheetMusic) return []
+  const items: { label: string; value: string }[] = []
+  if (props.tempo) items.push({ label: 'Tempo', value: props.tempo })
+  if (props.timeSig) items.push({ label: 'Time', value: props.timeSig })
+  if (props.capo) items.push({ label: 'Capo', value: props.capo })
+  return items
+})
+// Full screen keeps only what's needed to play the song: no action buttons and no "Last set".
+const infoText = computed(() => (props.fullscreen ? '' : props.info))
 
 // Chords or Lyrics also leaves the sheet music (PDF) view.
 function showText(m: ViewMode) {
@@ -100,7 +119,16 @@ function choose(format: ExportFormat) {
         Fit
       </button>
       <span class="toolbar-spacer"></span>
-      <div class="toolbar-buttons">
+      <button
+        v-if="fullscreen"
+        class="control-btn"
+        title="Exit full screen (Esc or Ctrl+F)"
+        aria-label="Exit full screen"
+        @click="emit('fullscreen')"
+      >
+        <Icon name="compress" />
+      </button>
+      <div v-else class="toolbar-buttons">
         <a v-if="youtubeUrl" class="control-btn" :href="youtubeUrl" target="_blank" rel="noopener" title="YouTube" aria-label="YouTube">
           <Icon name="youtube" />
         </a>
@@ -120,7 +148,7 @@ function choose(format: ExportFormat) {
             </div>
           </span>
         </template>
-        <button v-if="canEdit && !fullscreen" class="control-btn" title="Edit song" aria-label="Edit song" @click="emit('edit')">
+        <button v-if="canEdit" class="control-btn" title="Edit song" aria-label="Edit song" @click="emit('edit')">
           <Icon name="pen" />
         </button>
         <button
@@ -131,17 +159,20 @@ function choose(format: ExportFormat) {
         >
           <Icon :name="dark ? 'moonSolid' : 'moonRegular'" />
         </button>
-        <button
-          class="control-btn"
-          :title="fullscreen ? 'Exit full screen (Esc or Ctrl+F)' : 'Full screen (Ctrl+F)'"
-          :aria-label="fullscreen ? 'Exit full screen' : 'Full screen'"
-          @click="emit('fullscreen')"
-        >
-          <Icon :name="fullscreen ? 'compress' : 'expand'" />
+        <button class="control-btn" title="Full screen (Ctrl+F)" aria-label="Full screen" @click="emit('fullscreen')">
+          <Icon name="expand" />
         </button>
       </div>
     </div>
-    <div v-if="info" class="info-text">{{ info }}</div>
+    <div v-if="details.length || infoText" class="toolbar-info">
+      <dl v-if="details.length" class="song-meta">
+        <div v-for="d in details" :key="d.label" class="song-meta-item">
+          <dt>{{ d.label }}</dt>
+          <dd>{{ d.value }}</dd>
+        </div>
+      </dl>
+      <div v-if="infoText" class="info-text">{{ infoText }}</div>
+    </div>
   </div>
 </template>
 
@@ -267,10 +298,47 @@ function choose(format: ExportFormat) {
   color: var(--tb-accent-text);
 }
 
+.toolbar-info {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 16px;
+  row-gap: 2px;
+}
+
+.song-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 14px;
+  margin: 0;
+}
+
+.song-meta-item {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.song-meta dt {
+  font-size: 12px;
+  color: var(--tb-text-2);
+}
+
+.song-meta dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
 .info-text {
   font-size: 12px;
   color: var(--tb-text-2);
   min-width: 0;
+}
+
+.song-meta + .info-text {
+  margin-left: auto;
 }
 
 .toolbar-buttons {
