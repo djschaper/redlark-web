@@ -48,6 +48,8 @@ const showPreview = () => {
 // A tag clicked in the song view: search the song list for it (showing the list on narrow screens).
 function searchTag(tag: string) {
   app.songSearch = tag
+  // Searching names or artists wouldn't find the tag, so look in the tags instead.
+  if (app.songSearchField === 'name' || app.songSearchField === 'artist') app.songSearchField = 'tag'
   if (narrow.value) tab.value = 'songs'
 }
 const count = computed(() => set.entries.length)
