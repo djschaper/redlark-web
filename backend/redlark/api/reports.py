@@ -9,8 +9,10 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
 
+from ..context import AppContext
 from ..core.usage_report import build_report, report_csv, report_html
-from .deps import LibraryAccess, library_access
+from ..db.models import User
+from .deps import LibraryAccess, current_user, get_ctx, library_access, with_shared_sets
 
 router = APIRouter(prefix="/api/libraries/{library_id}/reports", tags=["reports"])
 
@@ -22,9 +24,12 @@ def song_usage(
     format: Literal["json", "csv", "html"] = "json",
     name: str = Query("", max_length=255, description="Library name for the printed report's heading"),
     access: LibraryAccess = Depends(library_access),
+    ctx: AppContext = Depends(get_ctx),
+    user: User | None = Depends(current_user),
 ):
     try:
-        report = build_report(access.store, start, end)
+        # Sets made with "All libraries" count for the songs of this library they use.
+        report = build_report(with_shared_sets(access, ctx, user), start, end)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     if format == "csv":

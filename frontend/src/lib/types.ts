@@ -103,6 +103,8 @@ export interface LibraryInfo {
   /** Hosted app: the organization the library belongs to. */
   org_id?: string
   org_name?: string
+  /** Hosted app: the organization's home for sets made with "All libraries" picked, once used. */
+  shared_sets_id?: string
 }
 
 export type OrgRole = 'member' | 'admin' | 'owner'

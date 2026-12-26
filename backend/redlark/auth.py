@@ -10,7 +10,7 @@ from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from .db.models import ROLES, Membership, OrgLibrary, OrgMember, User, UserSession
+from .db.models import ROLES, Membership, OrgLibrary, OrgMember, OrgSharedSets, User, UserSession
 
 SESSION_COOKIE = "redlark_session"
 _hasher = PasswordHasher()
@@ -100,5 +100,16 @@ def membership_role(db: Session, user: User, library_id: str) -> str | None:
         om = db.scalar(select(OrgMember).where(OrgMember.org_id == link.org_id, OrgMember.user_id == user.id))
         if om is not None and om.role in ("admin", "owner"):
             return "owner"
+    shared = db.scalar(select(OrgSharedSets).where(OrgSharedSets.library_id == library_id))
+    if shared is not None:
+        # The org's sets made with "All libraries": anyone who can edit one of its libraries can edit
+        # them, and anyone who can view one can view them.
+        org_libs = select(OrgLibrary.library_id).where(OrgLibrary.org_id == shared.org_id)
+        roles = db.scalars(
+            select(Membership.role).where(Membership.user_id == user.id, Membership.library_id.in_(org_libs))
+        ).all()
+        if not roles:
+            return None
+        return "editor" if any(r in ("editor", "owner") for r in roles) else "viewer"
     m = db.scalar(select(Membership).where(Membership.user_id == user.id, Membership.library_id == library_id))
     return m.role if m else None

@@ -66,6 +66,22 @@ def rename_org(org_id: str, data: OrgIn, ctx: AppContext = Depends(get_ctx), use
         return {"id": org.id, "name": org.name}
 
 
+@router.post("/orgs/{org_id}/shared-sets")
+def shared_sets(org_id: str, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    """The organization's home for sets made with "All libraries" picked, made on first use.
+
+    It's a library with no songs of its own; its sets point at songs in the org's other libraries,
+    and it never shows in library lists. Anyone who can open one of the org's libraries can use it.
+    """
+    with _db(ctx) as db:
+        _need(db, user, org_id)
+        lib_id = orgs.shared_sets_library(db, org_id, create=True)
+        db.commit()
+    if ctx.store_for(lib_id, user) is None:
+        raise HTTPException(404, "Organization not found")
+    return {"library_id": lib_id}
+
+
 # ---------------------------------------------------------------- members (accounts)
 
 

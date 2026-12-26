@@ -165,6 +165,8 @@ export const api = {
 
   orgs: () => request<Org[]>('GET', '/api/orgs'),
   createOrg: (name: string) => request<Org>('POST', '/api/orgs', { name }),
+  /** The org's home for sets made with "All libraries" picked (made on first use). */
+  sharedSets: (orgId: string) => request<{ library_id: string }>('POST', `${org(orgId)}/shared-sets`),
   renameOrg: (orgId: string, name: string) => request<Org>('PATCH', `${org(orgId)}`, { name }),
   orgMembers: (orgId: string) => request<OrgMember[]>('GET', `${org(orgId)}/members`),
   addOrgMember: (orgId: string, data: { email: string; role: OrgRole; password?: string; name?: string }) =>

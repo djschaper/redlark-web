@@ -10,7 +10,8 @@ export interface UnsavedSet {
   name: string
   date?: string // the set's date, YYYY-MM-DD (missing from a copy kept before sets had dates)
   naming?: boolean // the name box was open (a name of its own)
-  entries: { songId: string; key: string }[]
+  // libraryId: the song's library, when it's another one (picked with "All libraries")
+  entries: { songId: string; key: string; libraryId?: string }[]
   rosterTeamId: string | null
   roster: Person[]
 }
@@ -43,18 +44,36 @@ export function writeUnsavedSet(d: UnsavedSet | null, store: Storage | null = st
   }
 }
 
-/** The kept set's songs that are still in the library, with their current titles, if it belongs
- * to this library and person. */
+/** The kept set's songs that are still in their libraries, with their current titles, if it belongs
+ * to this library and person. ``others`` has the song lists of the other libraries it uses (songs
+ * picked with "All libraries"); those entries come back with their libraryId. */
 export function unsavedSetFor(
   d: UnsavedSet | null,
   library: string,
   user: string | null,
   songs: { id: string; title: string }[],
-): { songId: string; title: string; key: string }[] | null {
+  others: Record<string, { id: string; title: string }[]> = {},
+): { songId: string; title: string; key: string; libraryId?: string }[] | null {
   if (!d || d.library !== library || (d.user ?? null) !== user) return null
-  const titles = new Map(songs.map((s) => [s.id, s.title]))
-  const kept = d.entries
-    .filter((e) => e && typeof e.songId === 'string' && titles.has(e.songId))
-    .map((e) => ({ songId: e.songId, title: titles.get(e.songId)!, key: typeof e.key === 'string' ? e.key : '' }))
+  const titles = new Map<string, Map<string, string>>([[library, new Map(songs.map((s) => [s.id, s.title]))]])
+  for (const [lib, list] of Object.entries(others)) {
+    if (lib !== library) titles.set(lib, new Map(list.map((s) => [s.id, s.title])))
+  }
+  const kept: { songId: string; title: string; key: string; libraryId?: string }[] = []
+  for (const e of d.entries) {
+    if (!e || typeof e.songId !== 'string') continue
+    const lib = typeof e.libraryId === 'string' && e.libraryId ? e.libraryId : library
+    const title = titles.get(lib)?.get(e.songId)
+    if (title === undefined) continue
+    const key = typeof e.key === 'string' ? e.key : ''
+    kept.push(lib === library ? { songId: e.songId, title, key } : { songId: e.songId, title, key, libraryId: lib })
+  }
   return kept.length ? kept : null
+}
+
+/** The other libraries an unsaved set has songs from. */
+export function otherLibrariesIn(d: UnsavedSet | null): string[] {
+  if (!d) return []
+  const libs = d.entries.map((e) => e?.libraryId).filter((l): l is string => typeof l === 'string' && !!l && l !== d.library)
+  return [...new Set(libs)]
 }

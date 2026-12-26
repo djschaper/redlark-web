@@ -13,10 +13,12 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from ..context import AppContext
 from ..core.chordpro import parse_chordpro
 from ..core.model import SetItem, Song, SongSet
 from ..core.opensong import parse_lyrics, sections_to_lyrics
 from ..core.tags import match_existing, tag_counts
+from ..db.models import User
 from ..exchange import (
     ExportFile,
     ExportItem,
@@ -29,7 +31,7 @@ from ..exchange import (
 )
 from ..render.payload import song_payload
 from ..storage.base import NotFound, recent_sets, song_recency
-from .deps import LibraryAccess, editable_library, library_access
+from .deps import LibraryAccess, current_user, editable_library, get_ctx, library_access, with_shared_sets
 
 router = APIRouter(prefix="/api/libraries/{library_id}", tags=["library"])
 
@@ -49,8 +51,13 @@ def _not_found(exc: Exception) -> HTTPException:
 
 
 @router.get("/songs")
-def list_songs(access: LibraryAccess = Depends(library_access)):
-    recency = song_recency(access.store)
+def list_songs(
+    access: LibraryAccess = Depends(library_access),
+    ctx: AppContext = Depends(get_ctx),
+    user: User | None = Depends(current_user),
+):
+    # "Last set" counts the org's sets made with "All libraries" too.
+    recency = song_recency(with_shared_sets(access, ctx, user))
     tags = access.store.song_tags()
     out = []
     for s in access.store.list_songs():

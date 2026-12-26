@@ -4,7 +4,7 @@ import { api } from '../lib/api'
 import { isValidKey } from '../lib/chords'
 import { hasOwnName, nameForDate, savedName } from '../lib/setName'
 import type { Person, SongSummary } from '../lib/types'
-import { readUnsavedSet, unsavedSetFor, writeUnsavedSet } from '../lib/unsavedSet'
+import { otherLibrariesIn, readUnsavedSet, unsavedSetFor, writeUnsavedSet, type UnsavedSet } from '../lib/unsavedSet'
 import { useAppStore } from './app'
 
 export interface SetEntry {
@@ -12,6 +12,9 @@ export interface SetEntry {
   songId: string
   title: string
   key: string // '' until chosen
+  // The library the song is in. With "All libraries" picked, sets live in the organization's own home
+  // for them (app.setsLibraryId) and can hold songs from any of its libraries, where they are.
+  libraryId?: string
 }
 
 let nextUid = 1
@@ -57,8 +60,15 @@ export const useSetStore = defineStore('set', () => {
     naming.value = false
   }
 
-  function add(song: SongSummary, key = '') {
-    const entry = { uid: nextUid++, songId: song.id, title: song.title, key: key || song.key || '' }
+  function add(song: SongSummary & { libraryId?: string }, key = '') {
+    const app = useAppStore()
+    const entry: SetEntry = {
+      uid: nextUid++,
+      songId: song.id,
+      title: song.title,
+      key: key || song.key || '',
+      libraryId: song.libraryId || app.libraryId,
+    }
     entries.value.push(entry)
     dirty.value = true
     return entry
@@ -109,12 +119,19 @@ export const useSetStore = defineStore('set', () => {
 
   async function open(setId: string) {
     const app = useAppStore()
-    const data = await api.set(app.libraryId, setId)
-    const titles = new Map(app.songs.map((s) => [s.id, s.title]))
+    const home = app.setsLibraryId
+    const data = await api.set(home, setId)
+    // Which library each song is in: the open one, or with shared sets any of the org's libraries.
+    const where = new Map(app.songs.map((s) => [s.id, { title: s.title, libraryId: app.libraryId }]))
+    if (app.setsShared) {
+      const others = app.libraries.filter((l) => l.id !== app.libraryId && l.org_id === app.library?.org_id)
+      const lists = await Promise.all(others.map((l) => app.loadLibrarySongs(l.id).catch(() => [])))
+      others.forEach((l, i) => lists[i].forEach((s) => where.set(s.id, { title: s.title, libraryId: l.id })))
+    }
     entries.value = data.items
-      .filter((i) => i.song_id && titles.has(i.song_id))
-      .map((i) => ({ uid: nextUid++, songId: i.song_id!, title: titles.get(i.song_id!)!, key: i.key }))
-    const missing = data.items.filter((i) => !i.song_id || !titles.has(i.song_id)).map((i) => i.name)
+      .filter((i) => i.song_id && where.has(i.song_id))
+      .map((i) => ({ uid: nextUid++, songId: i.song_id!, key: i.key, ...where.get(i.song_id!)! }))
+    const missing = data.items.filter((i) => !i.song_id || !where.has(i.song_id)).map((i) => i.name)
     name.value = data.name
     date.value = data.date || ''
     namedFor = date.value
@@ -123,7 +140,7 @@ export const useSetStore = defineStore('set', () => {
     roster.value = []
     if (app.library?.org_id) {
       try {
-        const r = await api.roster(app.libraryId, setId)
+        const r = await api.roster(home, setId)
         rosterTeamId.value = r.team_id
         roster.value = r.people
       } catch {
@@ -132,23 +149,29 @@ export const useSetStore = defineStore('set', () => {
     }
     selectedUid.value = null
     dirty.value = false
-    if (missing.length) app.notify(`Not in this library: ${missing.join(', ')}`, true)
+    if (missing.length) app.notify(`${app.setsShared ? 'Not found' : 'Not in this library'}: ${missing.join(', ')}`, true)
   }
 
   async function save() {
     const app = useAppStore()
+    // A set in one library holds only that library's songs; songs from others go in an All libraries set.
+    if (!app.setsShared && entries.value.some((e) => e.libraryId && e.libraryId !== app.libraryId)) {
+      app.notify('This set has songs from other libraries. Pick All libraries to save it there.', true)
+      return
+    }
     saving.value = true
     try {
-      const saved = await api.saveSet(app.libraryId, saveName.value, date.value, items())
+      const home = app.setsLibraryId
+      const saved = await api.saveSet(home, saveName.value, date.value, items())
       name.value = saved.name
       if (app.library?.org_id) {
-        await api.saveRoster(app.libraryId, saved.id, {
+        await api.saveRoster(home, saved.id, {
           team_id: rosterTeamId.value,
           person_ids: roster.value.map((p) => p.id),
         })
       }
       dirty.value = false
-      app.notify(`Saved set "${saved.name}"`)
+      app.notify(`Saved set "${saved.name}"${app.setsShared ? ' in All libraries' : ''}`)
       app.loadSongs() // refresh "last set" dots
     } catch (e) {
       app.fail(e)
@@ -173,11 +196,15 @@ export const useSetStore = defineStore('set', () => {
       if (!dirty.value || !entries.value.length) return writeUnsavedSet(null)
       writeUnsavedSet({
         user: app.user?.id ?? null,
-        library: app.libraryId,
+        library: app.setsLibraryId,
         name: name.value,
         date: date.value,
         naming: naming.value,
-        entries: entries.value.map((e) => ({ songId: e.songId, key: e.key })),
+        entries: entries.value.map((e) =>
+          e.libraryId && e.libraryId !== app.setsLibraryId
+            ? { songId: e.songId, key: e.key, libraryId: e.libraryId }
+            : { songId: e.songId, key: e.key },
+        ),
         rosterTeamId: rosterTeamId.value,
         roster: roster.value,
       })
@@ -188,27 +215,46 @@ export const useSetStore = defineStore('set', () => {
   // Bring the unsaved set back once its library's songs have loaded: after a refresh, or on
   // switching back to that library with an empty set panel.
   watch(
-    () => [app.libraryId, app.songsLoading, app.songs] as const,
+    () => [app.setsLibraryId, app.songsLoading, app.songs] as const,
     ([lib, loading, songs]) => {
       if (!lib || loading || !songs.length || triedFor === lib) return
       triedFor = lib
       restoreDone = true
       const d = readUnsavedSet()
       if (!d || entries.value.length || dirty.value) return
-      const kept = unsavedSetFor(d, lib, app.user?.id ?? null, songs)
-      if (!kept) return
-      entries.value = kept.map((e) => ({ uid: nextUid++, ...e }))
-      name.value = d.name || ''
-      date.value = typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : ''
-      namedFor = date.value
-      naming.value = typeof d.naming === 'boolean' ? d.naming : hasOwnName(name.value, date.value)
-      rosterTeamId.value = d.rosterTeamId ?? null
-      roster.value = Array.isArray(d.roster) ? d.roster : []
-      dirty.value = true
-      app.notify('Brought back your unsaved set')
+      // A shared set has no songs of its own library: all of them come from the org's libraries.
+      restore(d, lib, lib === app.libraryId ? songs : [])
     },
     { immediate: true },
   )
+
+  async function restore(d: UnsavedSet, lib: string, songs: SongSummary[]) {
+    // Songs picked from other libraries need those libraries' song lists to come back.
+    const others: Record<string, SongSummary[]> = {}
+    const libs = otherLibrariesIn(d).filter((id) => app.libraries.some((l) => l.id === id))
+    if (libs.length) {
+      await Promise.all(
+        libs.map((id) =>
+          app.loadLibrarySongs(id).then(
+            (list) => (others[id] = list),
+            () => undefined,
+          ),
+        ),
+      )
+      if (app.setsLibraryId !== lib || entries.value.length || dirty.value) return
+    }
+    const kept = unsavedSetFor(d, lib, app.user?.id ?? null, songs, others)
+    if (!kept) return
+    entries.value = kept.map((e) => ({ uid: nextUid++, libraryId: lib, ...e }))
+    name.value = d.name || ''
+    date.value = typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : ''
+    namedFor = date.value
+    naming.value = typeof d.naming === 'boolean' ? d.naming : hasOwnName(name.value, date.value)
+    rosterTeamId.value = d.rosterTeamId ?? null
+    roster.value = Array.isArray(d.roster) ? d.roster : []
+    dirty.value = true
+    app.notify('Brought back your unsaved set')
+  }
 
   // Signing out removes the unsaved set from this device.
   watch(

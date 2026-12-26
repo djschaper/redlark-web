@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import BinaryIO, Protocol
@@ -118,6 +118,44 @@ def recent_sets(sets: list[SetSummary], limit: int) -> list[SetSummary]:
 class Recency:
     set_name: str
     index: int  # 0 = the most recent dated set
+
+
+class WithSharedSets:
+    """A library's store that also lists its organization's sets made with "All libraries" picked,
+    when they use this library's songs, holding only those songs. For the "last set" dots and the
+    song usage report, so a song counts wherever it was used."""
+
+    def __init__(self, store: LibraryStore, shared: LibraryStore):
+        self._store = store
+        self._shared = shared
+        self._sets: dict[str, SongSet] | None = None
+        self._summaries: list[SetSummary] = []
+
+    def _shared_sets(self) -> dict[str, SongSet]:
+        if self._sets is None:
+            own = {s.id for s in self._store.list_songs()}
+            self._sets = {}
+            for summary in self._shared.list_sets():
+                try:
+                    song_set = self._shared.get_set(summary.id)
+                except NotFound:
+                    continue
+                items = [i for i in song_set.items if i.song_id and i.song_id in own]
+                if items:
+                    self._sets[summary.id] = replace(song_set, items=items)
+                    self._summaries.append(summary)
+        return self._sets
+
+    def list_sets(self) -> list[SetSummary]:
+        self._shared_sets()
+        return sort_sets(self._store.list_sets() + self._summaries)
+
+    def get_set(self, set_id: str) -> SongSet:
+        sets = self._shared_sets()
+        return sets[set_id] if set_id in sets else self._store.get_set(set_id)
+
+    def __getattr__(self, name: str):
+        return getattr(self._store, name)
 
 
 def song_recency(store: LibraryStore, today: date | None = None) -> dict[str, Recency]:
