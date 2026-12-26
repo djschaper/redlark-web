@@ -20,6 +20,8 @@ const draft: UnsavedSet = {
   user: 'u1',
   library: 'lib1',
   name: '',
+  date: '2026-12-27',
+  naming: false,
   entries: [
     { songId: 'b', key: 'D' },
     { songId: 'gone', key: 'C' },

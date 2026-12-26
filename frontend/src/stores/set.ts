@@ -167,7 +167,7 @@ export const useSetStore = defineStore('set', () => {
   let restoreDone = false // the first library's songs have loaded, so saving can start
   let triedFor = '' // the library whose songs were last checked for a copy to bring back
   watch(
-    [name, entries, dirty, rosterTeamId, roster],
+    [name, date, naming, entries, dirty, rosterTeamId, roster],
     () => {
       if (!restoreDone) return
       if (!dirty.value || !entries.value.length) return writeUnsavedSet(null)
@@ -175,6 +175,8 @@ export const useSetStore = defineStore('set', () => {
         user: app.user?.id ?? null,
         library: app.libraryId,
         name: name.value,
+        date: date.value,
+        naming: naming.value,
         entries: entries.value.map((e) => ({ songId: e.songId, key: e.key })),
         rosterTeamId: rosterTeamId.value,
         roster: roster.value,
@@ -197,6 +199,9 @@ export const useSetStore = defineStore('set', () => {
       if (!kept) return
       entries.value = kept.map((e) => ({ uid: nextUid++, ...e }))
       name.value = d.name || ''
+      date.value = typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : ''
+      namedFor = date.value
+      naming.value = typeof d.naming === 'boolean' ? d.naming : hasOwnName(name.value, date.value)
       rosterTeamId.value = d.rosterTeamId ?? null
       roster.value = Array.isArray(d.roster) ? d.roster : []
       dirty.value = true
