@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api } from '../lib/api'
 import { isValidKey } from '../lib/chords'
 import type { Person, SongSummary } from '../lib/types'
+import { readUnsavedSet, unsavedSetFor, writeUnsavedSet } from '../lib/unsavedSet'
 import { useAppStore } from './app'
 
 export interface SetEntry {
@@ -125,6 +126,61 @@ export const useSetStore = defineStore('set', () => {
   function items() {
     return entries.value.map((e) => ({ song_id: e.songId, key: e.key }))
   }
+
+  // Keep the unsaved set on this device; drop the copy once it's saved, cleared or replaced by an
+  // opened set. Waits until the copy from the last visit has had its chance to come back.
+  const app = useAppStore()
+  let restoreDone = false // the first library's songs have loaded, so saving can start
+  let triedFor = '' // the library whose songs were last checked for a copy to bring back
+  watch(
+    [name, entries, dirty, rosterTeamId, roster],
+    () => {
+      if (!restoreDone) return
+      if (!dirty.value || !entries.value.length) return writeUnsavedSet(null)
+      writeUnsavedSet({
+        user: app.user?.id ?? null,
+        library: app.libraryId,
+        name: name.value,
+        entries: entries.value.map((e) => ({ songId: e.songId, key: e.key })),
+        rosterTeamId: rosterTeamId.value,
+        roster: roster.value,
+      })
+    },
+    { deep: true },
+  )
+
+  // Bring the unsaved set back once its library's songs have loaded: after a refresh, or on
+  // switching back to that library with an empty set panel.
+  watch(
+    () => [app.libraryId, app.songsLoading, app.songs] as const,
+    ([lib, loading, songs]) => {
+      if (!lib || loading || !songs.length || triedFor === lib) return
+      triedFor = lib
+      restoreDone = true
+      const d = readUnsavedSet()
+      if (!d || entries.value.length || dirty.value) return
+      const kept = unsavedSetFor(d, lib, app.user?.id ?? null, songs)
+      if (!kept) return
+      entries.value = kept.map((e) => ({ uid: nextUid++, ...e }))
+      name.value = d.name || ''
+      rosterTeamId.value = d.rosterTeamId ?? null
+      roster.value = Array.isArray(d.roster) ? d.roster : []
+      dirty.value = true
+      app.notify('Brought back your unsaved set')
+    },
+    { immediate: true },
+  )
+
+  // Signing out removes the unsaved set from this device.
+  watch(
+    () => app.user?.id,
+    (id, old) => {
+      if (old && !id) {
+        writeUnsavedSet(null)
+        clear()
+      }
+    },
+  )
 
   return {
     name,

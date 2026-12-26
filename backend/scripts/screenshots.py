@@ -134,6 +134,12 @@ SEARCH = (
     "frontend/src/lib/search.ts",
     "frontend/src/lib/tags.ts",
 )
+# Libraries page, with Import / Export at the bottom; also pictures a big import, to show its list scrolling.
+LIBRARIES_PAGE = (
+    "frontend/src/views/LibrariesView.vue",
+    "frontend/src/components/ImportExport.vue",
+    "frontend/src/components/LibrarySelect.vue",
+)
 REPORTS_PAGE = (
     "frontend/src/components/LibrarySelect.vue",
     "frontend/src/views/ReportsView.vue",
@@ -142,6 +148,8 @@ REPORTS_PAGE = (
     "backend/redlark/core/usage_report.py",
     "backend/redlark/api/reports.py",
 )
+# The set being built but not saved, kept on the device through a refresh.
+UNSAVED_SET = ("frontend/src/lib/unsavedSet.ts", "frontend/src/stores/set.ts")
 
 
 HEADER = ("frontend/src/components/NavHeader.vue",)
@@ -152,6 +160,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "header": HEADER,
     "set": SET_VIEW,
     "search": SEARCH,
+    "unsaved": UNSAVED_SET,
     "swipe": SONG_VIEW,
     "song": SONG_VIEW,
     "fit": (),
@@ -159,6 +168,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "settings": SETTINGS_PAGE,
     "teams": TEAMS_PAGE,
     "library": LIBRARY_PAGE,
+    "libraries": LIBRARIES_PAGE,
     "reports": REPORTS_PAGE,
 }
 
@@ -357,6 +367,9 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
 
             if want("search"):
                 advanced_search(page, base, label, mobile, snap)
+            if want("unsaved"):
+                unsaved_set(page, base, label, mobile, snap)
+
             if mobile and want("swipe"):
                 swipe_through_set(ctx, page, base, label, snap)
             if want("song") or want("fit"):
@@ -389,7 +402,15 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                     snap(page, f"{label}-team-editor.png", "Editing a team (desktop)", full=True)
             if not mobile and want("library"):
                 page.goto(f"{base}/library")
-                snap(page, f"{label}-library.png", "Library page: who can use this library (desktop)", full=True)
+                snap(
+                    page,
+                    f"{label}-library.png",
+                    "Who can use a library, opened from the Libraries page (desktop)",
+                    full=True,
+                )
+
+            if want("libraries"):
+                libraries_page(page, base, label, mobile, snap)
 
             if not want("reports"):
                 ctx.close()
@@ -407,6 +428,36 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             ctx.close()
         browser.close()
     return shots
+
+
+IMPORT_COUNT = 30
+
+
+def libraries_page(page, base: str, label: str, mobile: bool, snap) -> None:
+    """The Libraries page with Import / Export, then a big import checked (its list scrolls in a box)."""
+    # The page scrolls inside its panel, so a full-page picture only shows the window: make it tall instead.
+    size = page.viewport_size
+    page.set_viewport_size({"width": size["width"], "height": 2000})
+    page.goto(f"{base}/libraries")
+    section = page.locator("section.import-export")
+    section.locator(".export-list li").first.wait_for()
+    snap(page, f"{label}-libraries.png", f"Libraries page, with Import / Export at the bottom ({label})")
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = []
+        for i in range(1, IMPORT_COUNT + 1):
+            path = Path(tmp) / f"hymn-{i:02d}.cho"
+            path.write_text(f"{{title: Sample hymn {i}}}\n[G]Praise the [C]Lord, [D]sing a new [G]song\n")
+            paths.append(str(path))
+        section.locator("input[type=file]:not([webkitdirectory])").set_input_files(paths)
+        section.locator(".import-items").wait_for()
+    # Back to the real window height, since the list's box is at most half the window tall.
+    page.set_viewport_size(size)
+    section.locator("h4").first.evaluate("el => el.scrollIntoView({ block: 'start' })")
+    snap(
+        page,
+        f"{label}-import-preview.png",
+        f"Importing {IMPORT_COUNT} files: the list scrolls in its box, with Import right below it ({label})",
+    )
 
 
 def header_menu(page, base: str, label: str, mobile: bool, snap) -> None:
@@ -452,6 +503,34 @@ def advanced_search(page, base: str, label: str, mobile: bool, snap) -> None:
         snap(page, f"{label}-search-tag.png", "Tag search across libraries, with a Youth ministry song open (desktop)")
     page.locator(".search-reset").first.click()
     page.locator("#song-searchbox").fill("")
+
+
+def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:
+    """Build a set without saving it, refresh the page, and check it comes back as an unsaved set
+    (and that it wasn't added to the library's saved sets)."""
+    lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
+    saved_before = len(page.request.get(f"{base}/api/libraries/{lib_id}/sets").json())
+    page.goto(f"{base}/")
+    page.evaluate("localStorage.removeItem('redlark.unsavedSet')")
+    page.reload()
+    for title in ("Be Thou My Vision", "Come Thou Fount", "Amazing Grace"):
+        # The + button only shows on hover on a computer, so press it directly.
+        page.locator("#songs li.song", has_text=title).locator("button.add").dispatch_event("click")
+    page.wait_for_timeout(300)
+    page.reload()
+    if mobile:
+        page.locator(".tab-bar").get_by_role("button", name="Set").click()
+    page.locator("#set-song-list li.song").nth(2).wait_for()
+    titles = [t.strip() for t in page.locator("#set-song-list li.song .song-title-container").all_inner_texts()]
+    if titles != ["Be Thou My Vision", "Come Thou Fount", "Amazing Grace"]:
+        raise SystemExit(f"The unsaved set didn't come back after a refresh: {titles}")
+    page.locator("#set .chip.warn", has_text="Unsaved").wait_for()
+    caption = "After a refresh: the set that wasn't saved is still there, marked Unsaved"
+    snap(page, f"{label}-unsaved-set.png", f"{caption} ({label})")
+    if len(page.request.get(f"{base}/api/libraries/{lib_id}/sets").json()) != saved_before:
+        raise SystemExit("Keeping the unsaved set added a saved set")
+    page.evaluate("localStorage.removeItem('redlark.unsavedSet')")
+    page.goto(f"{base}/")
 
 
 def song_layouts(page, base: str, label: str, mobile: bool, snap, standard: bool = True) -> None:
