@@ -656,12 +656,13 @@ def song_layouts(page, base: str, label: str, mobile: bool, snap, standard: bool
         if standard:
             page.locator(".song-toolbar").get_by_role("button", name="Chords", exact=True).click()
             song_from_list(page, base, snap)
+            key_change_capo(page, base, snap)
             printed_song(page, base, label, snap)
 
 
 def song_capo(page, label: str, mobile: bool, target, snap) -> None:
-    """The capo menu, capo and actual chords, a new key setting the capo back to none, and on a
-    phone the More menu that holds the song actions. Leaves the song as it was (key G, capo 5)."""
+    """The capo menu, and capo and actual chords; on a phone also the More menu that holds the song
+    actions. Leaves the song as it was (capo chords, capo 5)."""
     toolbar = page.locator(".song-toolbar")
     toolbar.locator(".capo-btn").click()
     menu = page.locator(".capo-menu")
@@ -682,14 +683,16 @@ def song_capo(page, label: str, mobile: bool, target, snap) -> None:
         snap(page, f"{label}-song-more-menu.png", "The More menu: print, export, edit and dark mode (phone)")
         page.keyboard.press("Escape")
         page.locator(".more-menu").wait_for(state="detached")
-        return
+
+
+def key_change_capo(page, base: str, snap) -> None:
+    """A new key sets the capo back to none. Opened from the song list, so the set isn't changed."""
+    page.goto(f"{base}/")
+    page.locator("#song-list li.song", has_text="Amazing Grace").locator(".song-title-container").click()
+    page.locator("#preview .song-sheet.capo-on").wait_for()
     page.locator("#key-select").select_option("A")
-    page.locator(".song-sheet:not(.capo-on)").wait_for()
-    snap(target, f"{label}-song-key-change.png", "Key changed to A: the capo goes back to none (desktop)")
-    page.locator("#key-select").select_option("G")
-    toolbar.locator(".capo-btn").click()
-    menu.locator(".capo-frets button[aria-label='Capo 5']").click()
-    page.locator(".song-sheet.capo-on").wait_for()
+    page.locator("#preview .song-sheet:not(.capo-on)").wait_for()
+    snap(page.locator("#preview"), "desktop-song-key-change.png", "Key changed from G to A: the capo goes back to none")
 
 
 def song_from_list(page, base: str, snap) -> None:
