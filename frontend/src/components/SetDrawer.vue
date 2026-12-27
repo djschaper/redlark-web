@@ -295,8 +295,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 48px;
-  padding: 8px 10px;
+  /* As close as the song list's rows on a phone, so more of the set fits on screen. */
+  min-height: 34px;
+  padding: 4px 10px;
   border: none;
   border-radius: var(--radius);
   background: none;
