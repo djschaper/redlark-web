@@ -574,21 +574,26 @@ select.key option {
 }
 
 @media (max-width: 900px) {
+  /* Packed as close as the song list's rows (SongList.vue), so more of the set fits on screen.
+     The remove button and the grip keep their full width. */
+  #set-song-list {
+    gap: 0;
+  }
   #set-song-list .song {
-    min-height: 48px;
+    min-height: 34px;
   }
   #set-song-list .song .remove {
     visibility: visible;
     width: 40px;
-    height: 40px;
+    height: 34px;
     font-size: 17px;
   }
   .grip {
     font-size: 17px;
-    padding: 8px 6px;
+    padding: 4px 6px;
   }
   select.key {
-    height: 34px;
+    height: 28px;
     font-size: 15px;
   }
   .set {
