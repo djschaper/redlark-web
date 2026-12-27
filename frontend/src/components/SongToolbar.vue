@@ -147,7 +147,8 @@ onBeforeUnmount(() => listen(false))
 
 <template>
   <!-- One row: view, key, capo (tap to change), time, tempo; then the song actions, Fit and full screen at the right.
-       A wide toolbar shows the actions as buttons; a narrow one (a phone) keeps them in a More menu. -->
+       A wide toolbar shows the actions as buttons; a narrower one (the side panel, a phone) keeps them
+       in a More menu. -->
   <div class="song-toolbar">
     <div class="toolbar-row">
       <div class="tb-seg" role="group" aria-label="View">
@@ -488,7 +489,7 @@ onBeforeUnmount(() => listen(false))
   white-space: nowrap;
 }
 
-/* "Last set": in the row when there's room, otherwise at the top of the More menu. */
+/* "Last set": in the row when there's room for it and the actions, otherwise at the top of the More menu. */
 .info-text {
   display: none;
   flex: 1 1 0;
@@ -552,7 +553,7 @@ onBeforeUnmount(() => listen(false))
   white-space: normal;
 }
 
-@container (min-width: 600px) {
+@container (min-width: 860px) {
   .info-text {
     display: block;
   }
@@ -601,7 +602,7 @@ onBeforeUnmount(() => listen(false))
   right: auto;
   z-index: 30;
   min-width: 0;
-  width: 256px;
+  width: 272px;
   padding: 10px;
   gap: 6px;
 }
@@ -628,7 +629,7 @@ onBeforeUnmount(() => listen(false))
 }
 
 .capo-menu .capo-frets button.none {
-  grid-column: span 2;
+  font-size: 13px;
 }
 
 .capo-menu .capo-frets button[aria-pressed='true'] {
@@ -685,13 +686,13 @@ onBeforeUnmount(() => listen(false))
 
 @media (max-width: 600px) {
   .control-btn {
-    width: 38px;
+    width: 36px;
     height: 40px;
     font-size: 19px;
   }
   .tb-seg button {
     min-height: 34px;
-    width: 34px;
+    width: 32px;
     font-size: 16px;
   }
   .key-control {
@@ -702,14 +703,17 @@ onBeforeUnmount(() => listen(false))
 /* A narrow toolbar keeps the key's label for screen readers only, so the row stays one line. */
 @container (max-width: 440px) {
   .toolbar-row {
-    gap: 6px;
+    gap: 4px;
   }
   .capo-btn {
     padding: 0 3px;
   }
   .key-control {
-    padding-left: 6px;
+    padding: 0 2px 0 6px;
     gap: 0;
+  }
+  #key-select {
+    padding: 2px 0;
   }
   .key-word {
     position: absolute;
@@ -720,7 +724,7 @@ onBeforeUnmount(() => listen(false))
     white-space: nowrap;
   }
   .song-meta {
-    column-gap: 10px;
+    column-gap: 8px;
   }
 }
 

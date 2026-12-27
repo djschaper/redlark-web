@@ -661,8 +661,8 @@ def song_layouts(page, base: str, label: str, mobile: bool, snap, standard: bool
 
 
 def song_capo(page, label: str, mobile: bool, target, snap) -> None:
-    """The capo menu, and capo and actual chords; on a phone also the More menu that holds the song
-    actions. Leaves the song as it was (capo chords, capo 5)."""
+    """The capo menu, capo and actual chords, and the More menu that holds the song actions. Leaves
+    the song as it was (capo chords, capo 5)."""
     toolbar = page.locator(".song-toolbar")
     toolbar.locator(".capo-btn").click()
     menu = page.locator(".capo-menu")
@@ -677,12 +677,12 @@ def song_capo(page, label: str, mobile: bool, target, snap) -> None:
     menu.get_by_role("button", name="Capo chords").click()
     page.keyboard.press("Escape")
     menu.wait_for(state="detached")
-    if mobile:
-        toolbar.get_by_role("button", name="More", exact=True).click()
-        page.locator(".more-menu").wait_for()
-        snap(page, f"{label}-song-more-menu.png", "The More menu: print, export, edit and dark mode (phone)")
-        page.keyboard.press("Escape")
-        page.locator(".more-menu").wait_for(state="detached")
+    # The song actions sit in a More menu, on a phone and in the computer's side panel.
+    toolbar.get_by_role("button", name="More", exact=True).click()
+    page.locator(".more-menu").wait_for()
+    snap(target, f"{label}-song-more-menu.png", f"The More menu: Last set, print, export, edit, dark mode ({label})")
+    page.keyboard.press("Escape")
+    page.locator(".more-menu").wait_for(state="detached")
 
 
 def key_change_capo(page, base: str, snap) -> None:

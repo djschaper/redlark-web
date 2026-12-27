@@ -353,6 +353,7 @@ function hasChords(line: { segments: Segment[] }): boolean {
 
 .song-sheet .chord-sounds {
   font-weight: normal;
+  font-size: 0.85em;
   color: var(--sheet-fg, #000);
 }
 
