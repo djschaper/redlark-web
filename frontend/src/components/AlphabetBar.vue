@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The A to Z bar down the side of the song list. Tap a letter, or slide a finger or the mouse along
+// The A to Z bar down the left side of the song list (away from the add buttons on the right). Tap a letter, or slide a finger or the mouse along
 // the bar, to jump to the songs starting with that letter; a bubble shows the letter while sliding.
 // Letters with no songs are dimmed and jump to the next letter that has some. With the keyboard,
 // the bar is one stop: arrow keys step through the letters and typing a letter jumps to it.
@@ -115,7 +115,7 @@ function key(e: KeyboardEvent) {
   position: absolute;
   top: 2px;
   bottom: 2px;
-  right: 0;
+  left: 0;
   width: 20px;
   display: flex;
   flex-direction: column;
@@ -172,7 +172,7 @@ function key(e: KeyboardEvent) {
 /* The big letter beside the finger while sliding. */
 .alphabet-bubble {
   position: absolute;
-  right: 30px;
+  left: 30px;
   width: 44px;
   height: 44px;
   margin-top: -22px;

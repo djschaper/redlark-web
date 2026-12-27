@@ -449,7 +449,7 @@ function toEntry(song: Row): SetEntry {
   text-decoration: underline;
 }
 
-/* The list and, once it scrolls, the A to Z bar along its right side. */
+/* The list and, once it scrolls, the A to Z bar along its left side, away from the add buttons. */
 .song-list-wrap {
   position: relative;
   flex: 1;
@@ -459,7 +459,7 @@ function toEntry(song: Row): SetEntry {
 }
 
 .song-list-wrap.indexed #song-list {
-  padding-right: 22px;
+  padding-left: 22px;
 }
 
 .empty-hint {
@@ -595,7 +595,7 @@ function toEntry(song: Row): SetEntry {
     display: none;
   }
   .song-list-wrap.indexed #song-list {
-    padding-right: 26px;
+    padding-left: 26px;
   }
 }
 </style>
