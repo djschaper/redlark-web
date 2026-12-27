@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -174,6 +175,12 @@ LAST_SET = ("frontend/src/lib/lastSet.ts", "frontend/src/stores/set.ts", "fronte
 
 
 HEADER = ("frontend/src/components/NavHeader.vue",)
+# The A to Z bar down the side of the song list, on a long list.
+ALPHABET = (
+    "frontend/src/components/AlphabetBar.vue",
+    "frontend/src/lib/alphabet.ts",
+    "frontend/src/components/SongList.vue",
+)
 
 # Each group of pictures by name, with the files it shows. "song" is the standard layout and Fit;
 # "fit" is Fit alone, picked only by name, for a change that leaves the standard layout as it was.
@@ -181,6 +188,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "header": HEADER,
     "set": SET_VIEW,
     "search": SEARCH,
+    "alphabet": ALPHABET,
     "mixed": MIXED_SET,
     "unsaved": UNSAVED_SET,
     "lastset": LAST_SET,
@@ -404,6 +412,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
 
             if want("search"):
                 advanced_search(page, base, label, mobile, snap)
+            if want("alphabet"):
+                alphabet_bar(ctx, page, base, label, mobile, snap)
             if want("mixed"):
                 # A different Youth ministry song on each, since the first run copies its song in.
                 song, day = (
@@ -559,6 +569,124 @@ def advanced_search(page, base: str, label: str, mobile: bool, snap) -> None:
     picker.select_option(label="Grace Church")
 
 
+# Extra titles for the A to Z bar pictures, so the list is long enough to scroll. None start with
+# E, Q, U, V, X, Y or Z, so those letters show dimmed; one starts with a digit, for "#".
+LONG_LIST_TITLES = [
+    "10,000 Hallelujahs",
+    "A Mighty Fortress Is Our God",
+    "Abide with Me",
+    "All Creatures of Our God and King",
+    "All Hail the Power of Jesus' Name",
+    "And Can It Be",
+    "Be Still, My Soul",
+    "Blessed Assurance",
+    "Christ the Lord Is Risen Today",
+    "Crown Him with Many Crowns",
+    "Day by Day",
+    "Fairest Lord Jesus",
+    "For the Beauty of the Earth",
+    "Great Is Thy Faithfulness",
+    "Guide Me, O Thou Great Jehovah",
+    "Hark! The Herald Angels Sing",
+    "How Firm a Foundation",
+    "I Need Thee Every Hour",
+    "I Surrender All",
+    "It Is Well with My Soul",
+    "Jesus Paid It All",
+    "Jesus, Lover of My Soul",
+    "Joy to the World",
+    "Just as I Am",
+    "Kum Ba Yah",
+    "Lead On, O King Eternal",
+    "Let All Mortal Flesh Keep Silence",
+    "Love Divine, All Loves Excelling",
+    "My Faith Looks Up to Thee",
+    "My Jesus, I Love Thee",
+    "Nearer, My God, to Thee",
+    "Now Thank We All Our God",
+    "O for a Thousand Tongues to Sing",
+    "O God, Our Help in Ages Past",
+    "O Worship the King",
+    "Praise to the Lord, the Almighty",
+    "Rock of Ages",
+    "Savior, Like a Shepherd Lead Us",
+    "Silent Night",
+    "Softly and Tenderly",
+    "Stand Up, Stand Up for Jesus",
+    "Take My Life and Let It Be",
+    "The Church's One Foundation",
+    "There Is a Fountain",
+    "To God Be the Glory",
+    "Turn Your Eyes upon Jesus",
+    "We Gather Together",
+    "What a Friend We Have in Jesus",
+    "When I Survey the Wondrous Cross",
+    "Wonderful Grace of Jesus",
+]
+
+
+def alphabet_bar(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
+    """The A to Z bar on a long song list: the bar itself, then sliding along it to a letter."""
+    lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
+    songs = page.request.get(f"{base}/api/libraries/{lib_id}/songs").json()
+    extra = [
+        {
+            **songs[0],
+            "id": f"sample-{i}",
+            "uuid": f"sample-{i}",
+            "title": t,
+            "author": "",
+            "tags": [],
+            "last_set": None,
+            "recency": 0,
+        }
+        for i, t in enumerate(LONG_LIST_TITLES)
+    ]
+    long_list = sorted(songs + extra, key=lambda s: s["title"].lower())
+    # Whichever library the list has open gets the long list.
+    pattern = re.compile(r".*/api/libraries/[^/]+/songs(\?.*)?$")
+
+    def serve(route) -> None:
+        if route.request.method == "GET":
+            route.fulfill(json=long_list)
+        else:
+            route.fallback()
+
+    # Only these pictures see the long list; the sample library itself stays as it is.
+    ctx.route(pattern, serve)
+    try:
+        page.goto(f"{base}/")
+        bar = page.locator("#songs .alphabet-bar")
+        bar.wait_for()
+        target = page if mobile else page.locator("#songs")
+        snap(
+            target,
+            f"{label}-alphabet-bar.png",
+            f"A to Z bar beside a long song list; dimmed letters have no songs ({label})",
+        )
+
+        # Press on the bar and slide down to "S": the list jumps there and the bubble shows the letter.
+        box = bar.bounding_box()
+        x = box["x"] + box["width"] / 2
+
+        def letter_y(i: int) -> float:
+            return box["y"] + 2 + (box["height"] - 4) * (i + 0.5) / 27
+
+        page.mouse.move(x, letter_y(1))
+        page.mouse.down()
+        for i in range(2, 20):  # A .. S
+            page.mouse.move(x, letter_y(i))
+        page.locator("#songs .alphabet-bubble").wait_for()
+        snap(
+            target,
+            f"{label}-alphabet-slide.png",
+            f'Sliding along the bar to "S": the list jumps to the S songs ({label})',
+        )
+        page.mouse.up()
+    finally:
+        ctx.unroute(pattern, serve)
+
+
 def mixed_set(page, base: str, label: str, mobile: bool, snap, song: str, day: str) -> None:
     """With "All libraries", add songs from both libraries to a set and save it. The set is kept in
     the organization's All libraries home and points at each song where it is (checked): nothing is
@@ -650,7 +778,9 @@ def last_set(page, base: str, label: str, mobile: bool, snap) -> None:
     date = page.locator("#set .date-text").inner_text().strip()
 
     # Another library set to open first (Libraries page): the set's own library still opens.
-    youth = next(lib["id"] for lib in page.request.get(f"{base}/api/libraries").json() if lib["name"] == "Youth ministry")
+    youth = next(
+        lib["id"] for lib in page.request.get(f"{base}/api/libraries").json() if lib["name"] == "Youth ministry"
+    )
     page.evaluate(f"localStorage.setItem('redlark.defaultLibrary', {json.dumps(youth)})")
     page.goto(f"{base}/")
     if mobile:

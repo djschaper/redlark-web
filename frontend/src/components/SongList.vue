@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
+import { jumpIndex, letterOf, type Letter } from '../lib/alphabet'
 import { matchSong, mergeLibraries, SEARCH_FIELDS, tagsIn, type SearchField } from '../lib/search'
 import type { SongSummary } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { usePreviewStore } from '../stores/preview'
 import { useSetStore, type SetEntry } from '../stores/set'
+import AlphabetBar from './AlphabetBar.vue'
 import Icon from './Icon.vue'
 import LibrarySelect from './LibrarySelect.vue'
 import ScrollTitle from './ScrollTitle.vue'
@@ -141,6 +143,37 @@ function previewTopResult(e: KeyboardEvent) {
   if (top) open(top)
 }
 
+// The A to Z bar beside the list: shown once the list is too long to see at once, and working on
+// whatever the list shows (one library or all, searched or not). Rows are in title order already.
+const listWrap = ref<HTMLElement>()
+const listOverflows = ref(false)
+const rowLetters = computed<Letter[]>(() => filtered.value.map((s) => letterOf(s.title)))
+const lettersPresent = computed(() => new Set(rowLetters.value))
+const songListEl = () => listWrap.value?.querySelector<HTMLElement>('#song-list') ?? null
+
+function measureList() {
+  const el = songListEl()
+  listOverflows.value = !!el && el.scrollHeight > el.clientHeight + 1
+}
+
+let listObserver: ResizeObserver | undefined
+watch(listWrap, (wrap) => {
+  listObserver?.disconnect()
+  if (!wrap || typeof ResizeObserver === 'undefined') return
+  listObserver = new ResizeObserver(measureList)
+  listObserver.observe(wrap)
+})
+onBeforeUnmount(() => listObserver?.disconnect())
+watch([filtered, showTags], () => nextTick(measureList), { flush: 'post' })
+
+function jumpTo(letter: Letter) {
+  const list = songListEl()
+  const i = jumpIndex(rowLetters.value, letter)
+  const row = i >= 0 ? list?.querySelectorAll<HTMLElement>(':scope > li.song')[i] : undefined
+  if (!list || !row) return
+  list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top
+}
+
 // Dragging a song into the Set panel clones it into a set entry.
 let uid = 1_000_000
 function toEntry(song: Row): SetEntry {
@@ -220,50 +253,52 @@ function toEntry(song: Row): SetEntry {
       <p>No songs found.</p>
       <button v-if="!usualSearch" class="btn secondary small" @click="resetSearch">Back to the usual search</button>
     </div>
-    <draggable
-      v-else
-      :list="filtered"
-      :item-key="rowKey"
-      tag="ul"
-      id="song-list"
-      class="object-list"
-      :group="{ name: 'songs', pull: 'clone', put: false }"
-      :sort="false"
-      :clone="toEntry"
-      :delay="250"
-      :delay-on-touch-only="true"
-      filter=".cant-add"
-      :prevent-on-filter="false"
-    >
-      <template #item="{ element: song }">
-        <li
-          class="song"
-          :class="{
-            selected: isSelected(song),
-            'with-tags': showTags && song.tags?.length,
-            'cant-add': !canAdd(song),
-          }"
-        >
-          <div v-if="showTags && song.tags?.length" class="song-main" @click="open(song)">
-            <ScrollTitle class="song-title-container" :text="song.title" />
-            <TagChips :tags="song.tags" clickable @pick="searchTag" />
-          </div>
-          <ScrollTitle v-else class="song-title-container" :text="song.title" @click="open(song)" />
-          <span
-            class="recent"
-            v-if="song.recency > 0"
-            :style="{ opacity: song.recency }"
-            :title="`Last set: ${song.last_set}`"
-          ><Icon name="circle" /></span>
-          <span
-            v-if="song.libraryName"
-            class="song-library"
-            :title="libraryTitle(song)"
-          >{{ song.libraryName }}</span>
-          <button v-if="canAdd(song)" class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
-        </li>
-      </template>
-    </draggable>
+    <div v-else ref="listWrap" class="song-list-wrap" :class="{ indexed: listOverflows }">
+      <draggable
+        :list="filtered"
+        :item-key="rowKey"
+        tag="ul"
+        id="song-list"
+        class="object-list"
+        :group="{ name: 'songs', pull: 'clone', put: false }"
+        :sort="false"
+        :clone="toEntry"
+        :delay="250"
+        :delay-on-touch-only="true"
+        filter=".cant-add"
+        :prevent-on-filter="false"
+      >
+        <template #item="{ element: song }">
+          <li
+            class="song"
+            :class="{
+              selected: isSelected(song),
+              'with-tags': showTags && song.tags?.length,
+              'cant-add': !canAdd(song),
+            }"
+          >
+            <div v-if="showTags && song.tags?.length" class="song-main" @click="open(song)">
+              <ScrollTitle class="song-title-container" :text="song.title" />
+              <TagChips :tags="song.tags" clickable @pick="searchTag" />
+            </div>
+            <ScrollTitle v-else class="song-title-container" :text="song.title" @click="open(song)" />
+            <span
+              class="recent"
+              v-if="song.recency > 0"
+              :style="{ opacity: song.recency }"
+              :title="`Last set: ${song.last_set}`"
+            ><Icon name="circle" /></span>
+            <span
+              v-if="song.libraryName"
+              class="song-library"
+              :title="libraryTitle(song)"
+            >{{ song.libraryName }}</span>
+            <button v-if="canAdd(song)" class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
+          </li>
+        </template>
+      </draggable>
+      <AlphabetBar v-if="listOverflows" :present="lettersPresent" @pick="jumpTo" />
+    </div>
   </div>
 </template>
 
@@ -414,6 +449,19 @@ function toEntry(song: Row): SetEntry {
   text-decoration: underline;
 }
 
+/* The list and, once it scrolls, the A to Z bar along its right side. */
+.song-list-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 100px;
+  display: flex;
+  flex-direction: column;
+}
+
+.song-list-wrap.indexed #song-list {
+  padding-right: 22px;
+}
+
 .empty-hint {
   align-items: center;
   justify-content: center;
@@ -545,6 +593,9 @@ function toEntry(song: Row): SetEntry {
   }
   .search-hint {
     display: none;
+  }
+  .song-list-wrap.indexed #song-list {
+    padding-right: 26px;
   }
 }
 </style>
