@@ -41,6 +41,9 @@
   /* Song sheet (screen only; print and PDF are always black on white) */
   --sheet-bg: #ffffff;
   --sheet-fg: #000000;
+  /* Chords with a capo on: another color than the usual chords, as a reminder (lib/colors.ts
+     picks a purple instead when the chord color is close to this amber). */
+  --capo-chord: #b35a00;
 
   /* Shape */
   --radius: 8px;
@@ -100,6 +103,7 @@
 
   --sheet-bg: #1f1f1f;
   --sheet-fg: #efefef;
+  --capo-chord: #ff9f3d;
 
   --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5);
 }

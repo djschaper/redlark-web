@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, printHtml, saveBlob } from '../lib/api'
+import { capoChords } from '../lib/capo'
 import { parseKey, transposeChord } from '../lib/chords'
 import { useFullscreen } from '../lib/fullscreen'
 import { dragOffset, lockAxis, swipeStep } from '../lib/swipe'
@@ -267,7 +268,8 @@ function edit() {
           :fit="app.layout === 'fit'"
           :tempo="preview.song.tempo"
           :time-sig="preview.song.time_sig"
-          :capo="preview.song.capo"
+          :capo="preview.capo"
+          @update:capo="(n) => (preview.capo = n)"
           @update:fit="(f) => (app.layout = f ? 'fit' : 'standard')"
           @update:sheet-music="(v) => (showSheet = v)"
           @update:song-key="preview.changeKey"
@@ -306,6 +308,8 @@ function edit() {
                 :fit="app.layout === 'fit'"
                 :highlight-chords="app.highlightChords"
                 :details="false"
+                :capo="preview.capo"
+                :capo-chords="capoChords"
               />
             </div>
           </div>

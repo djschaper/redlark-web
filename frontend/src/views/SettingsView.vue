@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api, type LocalSettings, type SyncPreview } from '../lib/api'
 import type { LibraryInfo } from '../lib/types'
 import { desktop } from '../lib/desktop'
+import { capoChords, type CapoChords } from '../lib/capo'
 import { chordColor, customChord, printChords, type ChordColor, type PrintChords } from '../lib/chordColor'
 import { colorTheme, customAccent, customHeader, palette, pickTheme, PRESETS } from '../lib/colors'
 import { useAppStore } from '../stores/app'
@@ -17,6 +18,7 @@ const headerPick = computed({ get: () => current.value.header, set: (v: string) 
 const chord = computed({ get: () => chordColor.value, set: (v: ChordColor) => (chordColor.value = v) })
 const chordPick = computed({ get: () => customChord.value, set: (v: string) => (customChord.value = v) })
 const printing = computed({ get: () => printChords.value, set: (v: PrintChords) => (printChords.value = v) })
+const withCapo = computed({ get: () => capoChords.value, set: (v: CapoChords) => (capoChords.value = v) })
 
 const settings = ref<LocalSettings | null>(null)
 
@@ -254,6 +256,16 @@ async function openWebsite() {
         </div>
         <small class="muted">Black suits printing in black and white, and the screen keeps its chord color. Saved on this
           device.</small>
+      </div>
+      <div class="field">
+        <span class="label" id="capo-chords-setting">Songs with a capo</span>
+        <div class="segmented" role="group" aria-labelledby="capo-chords-setting">
+          <button type="button" :aria-pressed="withCapo === 'capo'" @click="withCapo = 'capo'">Capo chords</button>
+          <button type="button" :aria-pressed="withCapo === 'both'" @click="withCapo = 'both'">Capo and actual chords</button>
+        </div>
+        <small class="muted">With a capo on, the song preview shows the chord shapes to play, in another color as a
+          reminder. Capo and actual chords adds the chords as they sound, in brackets. Tap the capo above a song to
+          change it. Saved on this device.</small>
       </div>
       <div class="row"><button class="btn" @click="savePrefs">Save</button></div>
 

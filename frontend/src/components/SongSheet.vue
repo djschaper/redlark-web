@@ -3,6 +3,7 @@
 // The live preview leaves out the title block and the copyright footer (details=false): the app's
 // toolbar shows the title, tempo, time and capo there. Print, PDF and exports keep them.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { capoChord, type CapoChords } from '../lib/capo'
 import { transposeChord, transpositionChange } from '../lib/chords'
 import { planFit } from '../lib/fit'
 import type { Segment, SongPayload, SongSection, ViewMode } from '../lib/types'
@@ -22,6 +23,10 @@ const props = withDefaults(
     highlightChords?: boolean
     /** The title, authors, key, tempo, time and capo block and the copyright footer (exports keep them). */
     details?: boolean
+    /** Live preview: a capo on this fret shows the shapes to play (lib/capo.ts), in --capo-chord. */
+    capo?: number
+    /** With a capo: the capo chords only, or the chords as they sound after them, in brackets. */
+    capoChords?: CapoChords
   }>(),
   {
     targetKey: '',
@@ -32,6 +37,8 @@ const props = withDefaults(
     fit: false,
     highlightChords: false,
     details: true,
+    capo: 0,
+    capoChords: 'capo',
   },
 )
 
@@ -137,7 +144,10 @@ onMounted(() => {
   }
 })
 onBeforeUnmount(() => observer?.disconnect())
-watch(() => [props.song, props.mode, props.targetKey, props.columns, props.maxColumns, props.fitWidth, props.fit, props.details], measure)
+watch(
+  () => [props.song, props.mode, props.targetKey, props.columns, props.maxColumns, props.fitWidth, props.fit, props.details, props.capo, props.capoChords],
+  measure,
+)
 const change = computed(() => transpositionChange(props.song.key, key.value))
 
 const sections = computed<SongSection[]>(() =>
@@ -153,11 +163,17 @@ const metaLine = computed(() => {
 
 const COMMENT_RE = /(\([^)]+\))/g
 
-function chordText(seg: Segment): string {
-  // v1 padding: chords get two trailing spaces, four when they have no lyric under them.
-  if (!seg.chord) return ' '
-  const chord = change.value ? transposeChord(seg.chord, change.value) : seg.chord
-  return seg.lyric ? chord + '  ' : chord + '    '
+const capoOn = computed(() => props.mode === 'chords' && props.capo > 0)
+
+/** A chord as shown: the chord (the capo shape when a capo is on), the chord as it sounds when
+ *  both are shown, and the v1 padding after it (two spaces, four when no lyric is under it). */
+function chordParts(seg: Segment): { chord: string; sounds: string; pad: string } {
+  if (!seg.chord) return { chord: ' ', sounds: '', pad: '' }
+  const sounding = change.value ? transposeChord(seg.chord, change.value) : seg.chord
+  const pad = seg.lyric ? '  ' : '    '
+  if (!capoOn.value) return { chord: sounding, sounds: '', pad }
+  const shape = capoChord(sounding, props.capo)
+  return { chord: shape, sounds: props.capoChords === 'both' ? ` (${sounding})` : '', pad }
 }
 
 function lyricParts(text: string): { text: string; comment: boolean }[] {
@@ -183,6 +199,7 @@ function hasChords(line: { segments: Segment[] }): boolean {
       fit,
       'highlight-chords': highlightChords,
       'no-details': !details,
+      'capo-on': capoOn,
     }"
     :style="[{ '--cols': cols }, fitStyle]"
   >
@@ -219,7 +236,7 @@ function hasChords(line: { segments: Segment[] }): boolean {
               v-for="(seg, gi) in line.segments"
               :key="gi"
               class="chord-lyric"
-            ><span class="chord">{{ chordText(seg) }}</span><span class="lyric"><template
+            ><span class="chord">{{ chordParts(seg).chord }}<span v-if="chordParts(seg).sounds" class="chord-sounds">{{ chordParts(seg).sounds }}</span>{{ chordParts(seg).pad }}</span><span class="lyric"><template
                 v-for="(part, pi) in lyricParts(seg.lyric)"
                 :key="pi"
               ><span v-if="part.comment" class="comment">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></span></span>
@@ -325,6 +342,22 @@ function hasChords(line: { segments: Segment[] }): boolean {
 
 /* Settings > Chord color. The app's accent follows light and dark; exported pages set --sheet-chord. */
 .song-sheet.highlight-chords .chord {
+  color: var(--sheet-chord, var(--accent, #1f78a8));
+}
+
+/* A capo on (live preview): the shapes to play in another color than the usual chords, as a
+   reminder to put the capo on. The chords as they sound, when shown too, keep the usual color. */
+.song-sheet.capo-on .chord {
+  color: var(--capo-chord, #b35a00);
+}
+
+.song-sheet .chord-sounds {
+  font-weight: normal;
+  font-size: 0.85em;
+  color: var(--sheet-fg, #000);
+}
+
+.song-sheet.highlight-chords .chord-sounds {
   color: var(--sheet-chord, var(--accent, #1f78a8));
 }
 

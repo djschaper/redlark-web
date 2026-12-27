@@ -68,6 +68,17 @@ const capo =
   '<path stroke-width="40" d="M104 200C154 252 246 266 326 262L404 250"/>' +
   '<path stroke-width="44" d="M318 266C300 326 318 394 384 462"/><path stroke-width="30" d="M290 232L404 220"/></g></svg>'
 
+// Fit: the whole song's lines inside the screen. More: three dots, for the menu of song actions on a narrow screen.
+const fit =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' +
+  '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">' +
+  '<rect x="40" y="72" width="432" height="368" rx="56" stroke-width="44"/>' +
+  '<path stroke-width="40" d="M140 180H372M140 256H332M140 332H292"/></g></svg>'
+const ellipsis =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">' +
+  '<circle fill="currentColor" cx="88" cy="256" r="52"/><circle fill="currentColor" cx="256" cy="256" r="52"/>' +
+  '<circle fill="currentColor" cx="424" cy="256" r="52"/></svg>'
+
 const ICONS = {
   chevronDown,
   print, filePdf, fileExport, moonRegular, moonSolid, youtube, save, folderOpen, fileMedical, copy, arrowLeft,
@@ -76,7 +87,7 @@ const ICONS = {
   headphones, paperclip, bookOpen, fileAudio, arrowUp, arrowDown,
   tag, tags,
   cloudArrowDown, mobileScreen, arrowUpFromBracket, squarePlus, calendar,
-  metronome, capo,
+  metronome, capo, fit, ellipsis,
 } as const
 
 export type IconName = keyof typeof ICONS
