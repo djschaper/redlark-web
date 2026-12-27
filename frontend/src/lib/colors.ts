@@ -173,6 +173,25 @@ export function chordFor(color: string, dark: boolean): string {
   return dark ? readable(color, DARK_SHEET, 4.5) : readable(color, LIGHT_SHEET, 3)
 }
 
+// Chords with a capo on are amber, or purple when the chords' own color is close to amber
+// (the Orange or Red theme, or a custom chord color like them), so the two always look different.
+const CAPO_AMBER = '#b35a00'
+const CAPO_PURPLE = '#7048c8'
+
+function hueGap(a: string, b: string): number {
+  const d = Math.abs(toHsl(a)[0] - toHsl(b)[0]) * 360
+  return Math.min(d, 360 - d)
+}
+
+/** The capo chord color for one mode, given the color the chords have without a capo. */
+export function capoChordFor(chord: string, dark: boolean): string {
+  const [, s] = toHsl(chord)
+  const base = s > 0.2 && hueGap(chord, CAPO_AMBER) < 45 ? CAPO_PURPLE : CAPO_AMBER
+  if (!dark) return readable(base, LIGHT_SHEET, 4.5)
+  const [h, sat, l] = toHsl(base)
+  return readable(fromHsl(h, sat, Math.max(l, 0.62)), DARK_SHEET, 6)
+}
+
 // --- The user's choice, kept on this device ---------------------------------------------------
 
 const LS_KEY = 'redlark.colors'
@@ -254,6 +273,12 @@ export function colorsCss(): string {
   if (chordColor.value === 'custom') {
     light['--sheet-chord'] = chordFor(customChord.value, false)
     dark['--sheet-chord'] = chordFor(customChord.value, true)
+  }
+  // The capo chord color only needs setting when it isn't main.css's amber.
+  const chord = chordColor.value === 'custom' ? customChord.value : p.accent
+  if (capoChordFor(chord, false) !== capoChordFor(preset(DEFAULT_THEME).accent, false)) {
+    light['--capo-chord'] = capoChordFor(chord, false)
+    dark['--capo-chord'] = capoChordFor(chord, true)
   }
   const block = (sel: string, vars: Record<string, string>) =>
     `${sel} {\n${Object.entries(vars)

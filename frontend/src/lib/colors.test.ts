@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { chordColor, customChord } from './chordColor'
 import {
   accentFor,
+  capoChordFor,
   colorsCss,
   colorTheme,
   contrast,
@@ -99,5 +100,24 @@ describe('themes', () => {
     const [light, dark] = exportChordColors()!
     expect(light).toBe('#c0392b')
     expect(contrast(dark, '#1f1f1f')).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+describe('capo chord color', () => {
+  const rgbOf = (c: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
+    return { r, g, b }
+  }
+  it('is amber beside blue chords, and purple beside orange or red ones', () => {
+    const amber = rgbOf(capoChordFor('#1f78a8', false))
+    expect(amber.r).toBeGreaterThan(amber.b)
+    for (const chord of ['#b35a00', '#b8323f']) {
+      const purple = rgbOf(capoChordFor(chord, false))
+      expect(purple.b).toBeGreaterThan(purple.g)
+    }
+  })
+  it('stays readable on the song sheet in light and dark', () => {
+    expect(contrast(capoChordFor('#1f78a8', false), '#ffffff')).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(capoChordFor('#b35a00', true), '#1f1f1f')).toBeGreaterThanOrEqual(6)
   })
 })

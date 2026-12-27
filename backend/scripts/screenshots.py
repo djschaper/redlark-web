@@ -64,7 +64,8 @@ SONGS = [
 # Tempo, time, capo and copyright on the song the song preview pictures open, so they show where
 # those go: the toolbar in the app, the sheet's header and footer when printed or exported.
 SAMPLE_DETAILS = {
-    "Amazing Grace": {"tempo": "80", "time_sig": "3/4", "capo": "2", "copyright": "Public domain"},
+    # Capo 5 on a song in G: the preview shows D, G and A shapes in the capo chord color.
+    "Amazing Grace": {"tempo": "80", "time_sig": "3/4", "capo": "5", "copyright": "Public domain"},
 }
 
 MEMBERS = [
@@ -123,6 +124,7 @@ SONG_VIEW = (
     "frontend/src/components/SongToolbar.vue",
     "frontend/src/lib/swipe.ts",
     "frontend/src/lib/fit.ts",
+    "frontend/src/lib/capo.ts",
     "frontend/src/stores/preview.ts",
 )
 # Colors and Chord color (Settings): another theme in light and dark, custom colors, a printed page.
@@ -428,8 +430,10 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 snap(
                     page.locator(".form-page"),
                     f"{label}-settings.png",
-                    "Settings page, with your name at the top (desktop)",
+                    "Settings page (desktop)",
                 )
+                capo_field = page.locator(".panel .field").filter(has=page.locator("#capo-chords-setting"))
+                snap(capo_field, f"{label}-settings-capo.png", "Settings > Songs with a capo (desktop)")
 
             if want("teams"):
                 page.goto(f"{base}/org")
@@ -635,7 +639,8 @@ def song_layouts(page, base: str, label: str, mobile: bool, snap, standard: bool
         fit_button.click()
         page.locator(".song-sheet:not(.fit)").wait_for()
     if standard:
-        snap(target, f"{label}-song-standard.png", f"Song preview, standard layout ({label})")
+        snap(target, f"{label}-song-standard.png", f"Song preview, standard layout, capo 5 ({label})")
+        song_capo(page, label, mobile, target, snap)
         toolbar = page.locator(".song-toolbar")
         toolbar.get_by_role("button", name="Full screen", exact=True).click()
         page.locator("#preview-window.is-fullscreen").wait_for()
@@ -652,6 +657,39 @@ def song_layouts(page, base: str, label: str, mobile: bool, snap, standard: bool
             page.locator(".song-toolbar").get_by_role("button", name="Chords", exact=True).click()
             song_from_list(page, base, snap)
             printed_song(page, base, label, snap)
+
+
+def song_capo(page, label: str, mobile: bool, target, snap) -> None:
+    """The capo menu, capo and actual chords, a new key setting the capo back to none, and on a
+    phone the More menu that holds the song actions. Leaves the song as it was (key G, capo 5)."""
+    toolbar = page.locator(".song-toolbar")
+    toolbar.locator(".capo-btn").click()
+    menu = page.locator(".capo-menu")
+    menu.wait_for()
+    snap(target, f"{label}-song-capo-menu.png", f"Tap the capo: the fret, and how chords show with a capo ({label})")
+    menu.get_by_role("button", name="Capo + actual").click()
+    page.keyboard.press("Escape")
+    menu.wait_for(state="detached")
+    page.locator(".song-sheet .chord-sounds").first.wait_for()
+    snap(target, f"{label}-song-capo-both.png", f"Capo and actual chords: shapes to play, then as they sound ({label})")
+    toolbar.locator(".capo-btn").click()
+    menu.get_by_role("button", name="Capo chords").click()
+    page.keyboard.press("Escape")
+    menu.wait_for(state="detached")
+    if mobile:
+        toolbar.get_by_role("button", name="More", exact=True).click()
+        page.locator(".more-menu").wait_for()
+        snap(page, f"{label}-song-more-menu.png", "The More menu: print, export, edit and dark mode (phone)")
+        page.keyboard.press("Escape")
+        page.locator(".more-menu").wait_for(state="detached")
+        return
+    page.locator("#key-select").select_option("A")
+    page.locator(".song-sheet:not(.capo-on)").wait_for()
+    snap(target, f"{label}-song-key-change.png", "Key changed to A: the capo goes back to none (desktop)")
+    page.locator("#key-select").select_option("G")
+    toolbar.locator(".capo-btn").click()
+    menu.locator(".capo-frets button[aria-label='Capo 5']").click()
+    page.locator(".song-sheet.capo-on").wait_for()
 
 
 def song_from_list(page, base: str, snap) -> None:
