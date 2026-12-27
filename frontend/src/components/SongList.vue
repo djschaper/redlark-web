@@ -591,6 +591,17 @@ function toEntry(song: Row): SetEntry {
     height: 40px;
     font-size: 17px;
   }
+  /* The song list packs its rows closer on a phone, so more songs fit on screen. Each row is
+     still one tap target to open the song, and the add button keeps its full width. */
+  #song-list {
+    gap: 0;
+  }
+  #song-list .song {
+    min-height: 34px;
+  }
+  #song-list .song .add {
+    height: 34px;
+  }
   .search-hint {
     display: none;
   }
