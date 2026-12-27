@@ -5,6 +5,7 @@ import { api, printHtml, saveBlob } from '../lib/api'
 import { capoChords } from '../lib/capo'
 import { parseKey, transposeChord } from '../lib/chords'
 import { useFullscreen } from '../lib/fullscreen'
+import { drawerProgress, edgeSwipeOpens, startsAtEdge } from '../lib/edgeSwipe'
 import { dragOffset, lockAxis, swipeStep } from '../lib/swipe'
 import type { Attachment, ExportFormat } from '../lib/types'
 import { useAppStore } from '../stores/app'
@@ -12,6 +13,7 @@ import { usePreviewStore } from '../stores/preview'
 import { useSetStore } from '../stores/set'
 import AudioBar from './AudioBar.vue'
 import Icon from './Icon.vue'
+import SetDrawer from './SetDrawer.vue'
 import SheetMusic from './SheetMusic.vue'
 import SongSheet from './SongSheet.vue'
 import SongToolbar from './SongToolbar.vue'
@@ -87,7 +89,11 @@ const setIndex = computed(() =>
 )
 
 function goSet(delta: number) {
-  const e = set.entries[setIndex.value + delta]
+  goTo(setIndex.value + delta)
+}
+
+function goTo(index: number) {
+  const e = set.entries[index]
   if (!e) return
   set.selectedUid = e.uid
   preview.show(e.songId, { key: e.key, setUid: e.uid, libraryId: e.libraryId })
@@ -159,6 +165,7 @@ function endGesture() {
 
 function onPointerDown(e: PointerEvent) {
   if (e.pointerType === 'mouse') return // a mouse drag selects text
+  if (edge) return // swiping in from the screen's edge opens the set's songs instead
   if (!e.isPrimary) return endGesture() // a second finger: zooming, not swiping
   if (setIndex.value < 0 || zoomed.value || pendingSlide) return
   if ((e.target as Element | null)?.closest('input, select, textarea, [contenteditable]')) return
@@ -209,6 +216,75 @@ watch(
   },
 )
 
+// Full screen: the set's songs in a list that slides in from the left, opened by its button or, on a
+// touch screen, by swiping in from the left edge of the screen. Picking a song opens it there.
+const drawerOpen = ref(false)
+const drawerPull = ref<number | null>(null)
+const listButton = ref<HTMLElement | null>(null)
+const hasDrawer = computed(() => fs.active.value && set.entries.length > 0)
+let edge: { id: number; x: number; y: number; t: number; axis: 'x' | 'y' | null } | null = null
+
+function openDrawer() {
+  drawerOpen.value = true
+}
+
+function closeDrawer() {
+  const inside = windowEl.value?.querySelector('.set-drawer')?.contains(document.activeElement)
+  drawerOpen.value = false
+  if (inside) listButton.value?.focus({ preventScroll: true })
+}
+
+function pickFromDrawer(index: number) {
+  goTo(index)
+  closeDrawer()
+}
+
+watch(hasDrawer, (has) => {
+  if (!has) {
+    drawerOpen.value = false
+    endEdge()
+  }
+})
+
+const drawerWidth = () => windowEl.value?.querySelector<HTMLElement>('.set-drawer')?.offsetWidth || 300
+
+function endEdge() {
+  edge = null
+  drawerPull.value = null
+}
+
+function onEdgeDown(e: PointerEvent) {
+  if (e.pointerType === 'mouse' || !e.isPrimary || !hasDrawer.value || drawerOpen.value || zoomed.value) return
+  const left = windowEl.value?.getBoundingClientRect().left ?? 0
+  if (!startsAtEdge(e.clientX - left)) return
+  edge = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, axis: null }
+}
+
+function onEdgeMove(e: PointerEvent) {
+  const g = edge
+  if (!g || e.pointerId !== g.id) return
+  const dx = e.clientX - g.x
+  if (!g.axis) {
+    g.axis = lockAxis(dx, e.clientY - g.y)
+    if (g.axis === 'y' || (g.axis === 'x' && dx < 0)) return endEdge() // a scroll, or back off the edge
+    if (g.axis !== 'x') return
+    try {
+      windowEl.value?.setPointerCapture(e.pointerId)
+    } catch {
+      // the pointer may already be gone
+    }
+  }
+  drawerPull.value = drawerProgress(dx, drawerWidth())
+}
+
+function onEdgeUp(e: PointerEvent) {
+  const g = edge
+  if (!g || e.pointerId !== g.id) return
+  const opens = g.axis === 'x' && edgeSwipeOpens({ dx: e.clientX - g.x, ms: e.timeStamp - g.t, drawerWidth: drawerWidth() })
+  endEdge()
+  if (opens) openDrawer()
+}
+
 const updateZoom = () => (zoomed.value = (window.visualViewport?.scale ?? 1) > 1.01)
 
 onMounted(() => {
@@ -229,9 +305,28 @@ function edit() {
 <template>
   <div id="preview" class="panel">
     <span v-if="busy || preview.loading" class="mini-loader preview-loader" aria-label="Loading"></span>
-    <div id="preview-window" ref="windowEl" :class="{ dark: app.dark, 'is-fullscreen': fs.active.value }">
+    <div
+      id="preview-window"
+      ref="windowEl"
+      :class="{ dark: app.dark, 'is-fullscreen': fs.active.value, 'has-drawer': hasDrawer }"
+      @pointerdown.capture="onEdgeDown"
+      @pointermove="onEdgeMove"
+      @pointerup="onEdgeUp"
+      @pointercancel="endEdge"
+    >
       <template v-if="preview.song">
         <nav v-if="setIndex >= 0" class="set-nav" aria-label="Songs in the set">
+          <button
+            v-if="hasDrawer"
+            ref="listButton"
+            class="set-list-btn"
+            title="Songs in the set"
+            aria-label="Songs in the set"
+            :aria-expanded="drawerOpen"
+            @click="openDrawer"
+          >
+            <Icon name="list" />
+          </button>
           <button title="Previous song in set" :disabled="setIndex === 0" @click="goSet(-1)">
             <Icon name="chevronLeft" />
           </button>
@@ -249,6 +344,17 @@ function edit() {
         </nav>
         <!-- The song sheet here has no title of its own, so a song opened outside a set gets one up top. -->
         <div v-else class="set-nav song-titlebar">
+          <button
+            v-if="hasDrawer"
+            ref="listButton"
+            class="set-list-btn"
+            title="Songs in the set"
+            aria-label="Songs in the set"
+            :aria-expanded="drawerOpen"
+            @click="openDrawer"
+          >
+            <Icon name="list" />
+          </button>
           <span class="set-nav-label">
             <span class="set-nav-title">{{ preview.song.title }}</span>
           </span>
@@ -314,6 +420,16 @@ function edit() {
             </div>
           </div>
         </div>
+        <SetDrawer
+          v-if="hasDrawer"
+          :open="drawerOpen"
+          :pull="drawerPull"
+          :entries="set.entries"
+          :current-uid="setIndex >= 0 ? preview.setUid : null"
+          :name="set.saveName"
+          @close="closeDrawer"
+          @pick="pickFromDrawer"
+        />
       </template>
       <div v-else class="preview-empty">Select a song to preview it</div>
     </div>
@@ -336,6 +452,7 @@ function edit() {
 }
 
 #preview-window {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -442,7 +559,13 @@ function edit() {
 }
 
 #preview-window:fullscreen {
-  position: static;
+  position: relative;
+}
+
+/* With the set's songs a swipe away, sideways moves anywhere on the screen are ours to follow (the
+   swipe in from the left edge), while up and down still scroll and two fingers still zoom. */
+#preview-window.has-drawer {
+  touch-action: pan-y pinch-zoom;
 }
 
 /* Larger text in the standard layout (Fit sets its own size on the song content). */
