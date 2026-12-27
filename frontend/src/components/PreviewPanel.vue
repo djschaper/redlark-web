@@ -624,6 +624,9 @@ function edit() {
 }
 
 .set-nav-label b {
+  /* The song count keeps its full width on one line; the title gives up space instead. */
+  flex: none;
+  white-space: nowrap;
   font-weight: 500;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
@@ -635,6 +638,7 @@ function edit() {
 }
 
 .set-nav-title {
+  min-width: 0;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -181,6 +181,13 @@ ALPHABET = (
     "frontend/src/lib/alphabet.ts",
     "frontend/src/components/SongList.vue",
 )
+# The bar above a set's song (position in the set and the title), with short and long titles.
+SET_NAV = ("frontend/src/components/PreviewPanel.vue",)
+# Titles long enough to fill that bar on a phone, given to the set's songs in those pictures only.
+LONG_SET_TITLES = {
+    "Holy, Holy, Holy": "Come Behold The Wondrous Mystery",
+    "It Is Well with My Soul": "O Come All Ye Faithful (Adeste Fideles) with the Gloria Chorus",
+}
 # Full screen's list of the set's songs, opened by its button and by a swipe in from the left edge.
 SET_DRAWER = ("frontend/src/components/SetDrawer.vue", "frontend/src/lib/edgeSwipe.ts")
 
@@ -198,6 +205,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "song": SONG_VIEW,
     "fit": (),
     "drawer": SET_DRAWER,
+    "titlebar": SET_NAV,
     "colors": COLORS,
     "settings": SETTINGS_PAGE,
     "teams": TEAMS_PAGE,
@@ -436,6 +444,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 song_layouts(page, base, label, mobile, snap, standard=want("song"))
             if want("drawer"):
                 set_drawer(ctx, page, base, label, mobile, snap)
+            if want("titlebar"):
+                set_nav_titles(ctx, page, base, label, mobile, snap)
             if not mobile and want("colors"):
                 color_themes(page, base, label, snap)
             if mobile and want("colors"):
@@ -1109,6 +1119,62 @@ def set_drawer(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
     if page.locator("#preview-window.is-fullscreen").count():
         toolbar.get_by_role("button", name="Exit full screen", exact=True).click()
     page.locator("#preview-window:not(.is-fullscreen)").wait_for()
+
+
+def set_nav_titles(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
+    """The bar above a set's song with a short title and with long ones (the set's songs renamed for
+    these pictures only): the position stays on one line and the title ends in an ellipsis. On a
+    phone in full screen, also on a narrower 360px screen."""
+    pattern = re.compile(r".*/api/libraries/[^/]+/songs(\?.*)?$")
+
+    def serve(route) -> None:
+        if route.request.method != "GET":
+            route.fallback()
+            return
+        songs = route.fetch().json()
+        route.fulfill(json=[{**s, "title": LONG_SET_TITLES.get(s["title"], s["title"])} for s in songs])
+
+    ctx.route(pattern, serve)
+    toolbar = page.locator(".song-toolbar")
+    bar = page.locator("#preview-window .set-nav")
+    nav = page.locator(".set-nav-label")
+    try:
+        page.goto(f"{base}/sets")
+        page.locator("#set-list li.set", has_text=SET_NAME).click()
+        page.locator("#set-song-list li.song").first.locator(".song-title-container").click()
+        page.locator("#preview-window .song-sheet").wait_for()
+        nav.filter(has_text="1 / 4").wait_for()
+        if mobile:
+            toolbar.get_by_role("button", name="Full screen", exact=True).click()
+            page.locator("#preview-window.is-fullscreen").wait_for()
+            snap(bar, f"{label}-titlebar-short.png", "Full screen top bar with a short title (phone)")
+        nxt = page.get_by_role("button", name="Next song in set")
+        nxt.click()
+        nxt.click()
+        nav.filter(has_text="3 / 4").wait_for(timeout=5000)
+        where = "Full screen top bar" if mobile else "Top bar of the song preview"
+        snap(bar, f"{label}-titlebar-long.png", f"{where} with a long title: 3 / 4 stays on one line ({label})")
+        if mobile:
+            nxt.click()
+            nav.filter(has_text="4 / 4").wait_for(timeout=5000)
+            snap(bar, f"{label}-titlebar-longer.png", "Full screen top bar with a very long title (phone)")
+            toolbar.get_by_role("button", name="Exit full screen", exact=True).click()
+            page.locator("#preview-window:not(.is-fullscreen)").wait_for()
+            snap(bar, f"{label}-titlebar-preview.png", "Song preview's top bar, outside full screen (phone)")
+            # The window can't be resized while in full screen, so resize first, then go back in.
+            page.set_viewport_size({"width": 360, "height": 780})
+            page.get_by_role("button", name="Previous song in set").click()
+            nav.filter(has_text="3 / 4").wait_for(timeout=5000)
+            toolbar.get_by_role("button", name="Full screen", exact=True).click()
+            page.locator("#preview-window.is-fullscreen").wait_for()
+            snap(bar, f"{label}-titlebar-long-360.png", "Full screen with the long title on a narrower 360px screen")
+            toolbar.get_by_role("button", name="Exit full screen", exact=True).click()
+            page.locator("#preview-window:not(.is-fullscreen)").wait_for()
+            page.set_viewport_size({"width": 390, "height": 844})
+    finally:
+        ctx.unroute(pattern, serve)
+        if page.locator("#preview-window.is-fullscreen").count():
+            toolbar.get_by_role("button", name="Exit full screen", exact=True).click()
 
 
 def main() -> None:
