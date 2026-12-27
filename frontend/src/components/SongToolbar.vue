@@ -2,7 +2,7 @@
 // Control bar above a song, on one row: view, key, capo, time, tempo, the song actions, Fit and full screen.
 // Keeps colour fallbacks for pages without main.css.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { CAPO_POSITIONS, capoChords } from '../lib/capo'
+import { CAPO_POSITIONS, capoChord, capoChords } from '../lib/capo'
 import { keyOptions } from '../lib/chords'
 import type { ExportFormat, ViewMode } from '../lib/types'
 import Icon, { type IconName } from './Icon.vue'
@@ -105,6 +105,12 @@ const chordsWithCapo = computed({ get: () => capoChords.value, set: (v) => (capo
 const capoEl = ref<HTMLElement | null>(null)
 const capoMenu = ref<HTMLElement | null>(null)
 const capoShift = ref(0)
+// The key the capo shapes are in (song in G, capo 5: D), shown after the fret.
+const capoKey = computed(() => (props.capo && props.songKey ? capoChord(props.songKey, props.capo) : ''))
+const capoLabel = computed(() => {
+  if (!props.capo) return 'No capo'
+  return capoKey.value ? `Capo ${props.capo}, playing in ${capoKey.value}` : `Capo ${props.capo}`
+})
 async function toggleCapo() {
   moreOpen.value = false
   capoOpen.value = !capoOpen.value
@@ -196,14 +202,15 @@ onBeforeUnmount(() => listen(false))
           type="button"
           class="capo-btn"
           :class="{ on: capo > 0 }"
-          :title="capo ? `Capo ${capo}` : 'No capo'"
-          :aria-label="capo ? `Capo ${capo}` : 'Capo: none'"
+          :title="capoLabel"
+          :aria-label="capo ? capoLabel : 'Capo: none'"
           aria-haspopup="dialog"
           :aria-expanded="capoOpen"
           @click="toggleCapo"
         >
           <Icon name="capo" class="song-meta-icon" />
           <span v-if="capo" aria-hidden="true">{{ capo }}</span>
+          <span v-if="capoKey" class="capo-key" aria-hidden="true">({{ capoKey }})</span>
         </button>
         <div
           v-if="capoOpen"
@@ -588,6 +595,11 @@ onBeforeUnmount(() => listen(false))
   cursor: pointer;
 }
 
+.capo-key {
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .capo-btn:hover {
   background: var(--tb-hover);
 }
@@ -707,6 +719,7 @@ onBeforeUnmount(() => listen(false))
   }
   .capo-btn {
     padding: 0 3px;
+    gap: 3px;
   }
   .key-control {
     padding: 0 2px 0 6px;
@@ -724,7 +737,7 @@ onBeforeUnmount(() => listen(false))
     white-space: nowrap;
   }
   .song-meta {
-    column-gap: 8px;
+    column-gap: 7px;
   }
 }
 
