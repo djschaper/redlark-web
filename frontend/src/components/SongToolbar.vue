@@ -697,6 +697,9 @@ onBeforeUnmount(() => listen(false))
 }
 
 @media (max-width: 600px) {
+  .song-toolbar {
+    padding: 6px 4px 6px 8px;
+  }
   .control-btn {
     width: 36px;
     height: 40px;
@@ -716,6 +719,12 @@ onBeforeUnmount(() => listen(false))
 @container (max-width: 440px) {
   .toolbar-row {
     gap: 4px;
+  }
+  .tb-seg button {
+    width: 30px;
+  }
+  .actions-more .control-btn {
+    width: 30px;
   }
   .capo-btn {
     padding: 0 3px;
