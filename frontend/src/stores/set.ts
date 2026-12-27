@@ -218,6 +218,7 @@ export const useSetStore = defineStore('set', () => {
   const app = useAppStore()
   let restoreDone = false // the first library's songs have loaded, so saving can start
   let triedFor = '' // the library whose songs were last checked for a copy to bring back
+  let reopenTried = false // the set last open has had its one chance to open again (see reopenLast)
   watch(
     [name, date, naming, entries, dirty, rosterTeamId, roster],
     () => {
@@ -262,7 +263,6 @@ export const useSetStore = defineStore('set', () => {
   // Open the saved set that was open last time, once per visit, if it's in this library (or All
   // libraries home). Offline, the device's offline copy opens; a set deleted or no longer this
   // person's to open is forgotten, and the Set panel just starts empty.
-  let reopenTried = false
   async function reopenLast(lib: string) {
     if (reopenTried || entries.value.length || dirty.value) return
     const last = lastSetFor(readLastSet(), app.user?.id ?? null)
