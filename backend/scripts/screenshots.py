@@ -1155,15 +1155,22 @@ def set_nav_titles(ctx, page, base: str, label: str, mobile: bool, snap) -> None
         where = "Full screen top bar" if mobile else "Top bar of the song preview"
         snap(bar, f"{label}-titlebar-long.png", f"{where} with a long title: 3 / 4 stays on one line ({label})")
         if mobile:
-            page.set_viewport_size({"width": 360, "height": 780})
-            snap(bar, f"{label}-titlebar-long-360.png", "The same on a narrower 360px phone screen")
-            page.set_viewport_size({"width": 390, "height": 844})
             nxt.click()
             nav.filter(has_text="4 / 4").wait_for(timeout=5000)
             snap(bar, f"{label}-titlebar-longer.png", "Full screen top bar with a very long title (phone)")
             toolbar.get_by_role("button", name="Exit full screen", exact=True).click()
             page.locator("#preview-window:not(.is-fullscreen)").wait_for()
             snap(bar, f"{label}-titlebar-preview.png", "Song preview's top bar, outside full screen (phone)")
+            # The window can't be resized while in full screen, so resize first, then go back in.
+            page.set_viewport_size({"width": 360, "height": 780})
+            page.get_by_role("button", name="Previous song in set").click()
+            nav.filter(has_text="3 / 4").wait_for(timeout=5000)
+            toolbar.get_by_role("button", name="Full screen", exact=True).click()
+            page.locator("#preview-window.is-fullscreen").wait_for()
+            snap(bar, f"{label}-titlebar-long-360.png", "Full screen with the long title on a narrower 360px screen")
+            toolbar.get_by_role("button", name="Exit full screen", exact=True).click()
+            page.locator("#preview-window:not(.is-fullscreen)").wait_for()
+            page.set_viewport_size({"width": 390, "height": 844})
     finally:
         ctx.unroute(pattern, serve)
         if page.locator("#preview-window.is-fullscreen").count():
