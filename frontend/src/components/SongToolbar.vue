@@ -229,9 +229,11 @@ onBeforeUnmount(() => listen(false))
               :class="{ none: n === 0 }"
               :aria-pressed="capo === n"
               :aria-label="n ? `Capo ${n}` : 'No capo'"
+              :title="songKey ? `Playing in ${capoChord(songKey, n)}` : undefined"
               @click="pickCapo(n)"
             >
-              {{ n || 'None' }}
+              <span>{{ n || 'None' }}</span>
+              <span v-if="songKey" class="fret-key" aria-hidden="true">({{ capoChord(songKey, n) }})</span>
             </button>
           </div>
           <span class="capo-menu-label" id="capo-chords-label">Chords with a capo</span>
@@ -633,15 +635,29 @@ onBeforeUnmount(() => listen(false))
 }
 
 .capo-menu .capo-frets button {
+  flex-direction: column;
   justify-content: center;
-  min-height: 34px;
-  padding: 0;
+  gap: 0;
+  min-height: 44px;
+  padding: 2px 0;
+  line-height: 1.15;
   border: 1px solid var(--tb-border);
   font-variant-numeric: tabular-nums;
 }
 
 .capo-menu .capo-frets button.none {
   font-size: 13px;
+}
+
+/* Under each fret, the key its chord shapes are in. */
+.capo-menu .fret-key {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--tb-text-2);
+}
+
+.capo-menu .capo-frets button[aria-pressed='true'] .fret-key {
+  color: inherit;
 }
 
 .capo-menu .capo-frets button[aria-pressed='true'] {
