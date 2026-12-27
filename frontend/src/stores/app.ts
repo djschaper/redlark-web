@@ -3,6 +3,7 @@ import { computed, ref, watch, watchEffect } from 'vue'
 import { api, ApiError } from '../lib/api'
 import { chordColor } from '../lib/chordColor'
 import { applyColors } from '../lib/colors'
+import { libraryForLastSet, readLastSet } from '../lib/lastSet'
 import type { SearchField } from '../lib/search'
 import type { AppInfo, LibraryInfo, SongLayout, SongListMode, SongSummary, Theme, ViewMode } from '../lib/types'
 
@@ -156,7 +157,10 @@ export const useAppStore = defineStore('app', () => {
       }
       throw e
     }
-    const preferred = [libraryId.value, defaultLibraryId.value, info.value?.active_library, lsGet(LS_LIB)]
+    // The library of the set last open in the Set panel comes first, so a refresh brings that set back
+    // (stores/set reopens it) even when another library is the one to open first.
+    const lastSetLib = libraryForLastSet(readLastSet(), info.value?.user?.id ?? null, libraries.value)
+    const preferred = [libraryId.value, lastSetLib, defaultLibraryId.value, info.value?.active_library, lsGet(LS_LIB)]
     const pick = preferred.find((id) => id && libraries.value.some((l) => l.id === id))
     libraryId.value = pick || libraries.value[0]?.id || ''
     await loadSongs()

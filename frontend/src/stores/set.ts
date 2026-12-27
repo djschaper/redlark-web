@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { api } from '../lib/api'
+import { api, ApiError } from '../lib/api'
 import { isValidKey } from '../lib/chords'
 import { hasOwnName, nameForDate, savedName } from '../lib/setName'
+import { lastSetFor, lastSetGone, readLastSet, writeLastSet } from '../lib/lastSet'
 import type { Person, SongSummary } from '../lib/types'
 import { otherLibrariesIn, readUnsavedSet, unsavedSetFor, writeUnsavedSet, type UnsavedSet } from '../lib/unsavedSet'
 import { useAppStore } from './app'
@@ -31,6 +32,8 @@ export const useSetStore = defineStore('set', () => {
   // Hosted app: who plays this set, and the preset team it started from. Saved along with the set.
   const rosterTeamId = ref<string | null>(null)
   const roster = ref<Person[]>([])
+  // Counts opens and clears, so a set still loading doesn't replace one opened (or a New set) since.
+  let opening = 0
 
   const allKeysSet = computed(() => entries.value.every((e) => isValidKey(e.key)))
   const canExport = computed(() => entries.value.length > 0 && allKeysSet.value)
@@ -106,6 +109,8 @@ export const useSetStore = defineStore('set', () => {
   }
 
   function clear() {
+    opening++
+    writeLastSet(null)
     name.value = ''
     date.value = ''
     namedFor = ''
@@ -117,16 +122,23 @@ export const useSetStore = defineStore('set', () => {
     dirty.value = false
   }
 
-  async function open(setId: string) {
+  /** Open a saved set. ``reopening``: bringing back the last open set on load, which gives way to
+   * anything put in the Set panel meanwhile. Returns whether the set was opened. */
+  async function open(setId: string, reopening = false): Promise<boolean> {
     const app = useAppStore()
     const home = app.setsLibraryId
+    const mine = ++opening
+    const stale = () =>
+      mine !== opening || app.setsLibraryId !== home || (reopening && (entries.value.length > 0 || dirty.value))
     const data = await api.set(home, setId)
+    if (stale()) return false
     // Which library each song is in: the open one, or with shared sets any of the org's libraries.
     const where = new Map(app.songs.map((s) => [s.id, { title: s.title, libraryId: app.libraryId }]))
     if (app.setsShared) {
       const others = app.libraries.filter((l) => l.id !== app.libraryId && l.org_id === app.library?.org_id)
       const lists = await Promise.all(others.map((l) => app.loadLibrarySongs(l.id).catch(() => [])))
       others.forEach((l, i) => lists[i].forEach((s) => where.set(s.id, { title: s.title, libraryId: l.id })))
+      if (stale()) return false
     }
     entries.value = data.items
       .filter((i) => i.song_id && where.has(i.song_id))
@@ -138,18 +150,34 @@ export const useSetStore = defineStore('set', () => {
     naming.value = hasOwnName(data.name, date.value)
     rosterTeamId.value = null
     roster.value = []
+    selectedUid.value = null
+    dirty.value = false
+    keepAsLast(setId)
     if (app.library?.org_id) {
       try {
         const r = await api.roster(home, setId)
-        rosterTeamId.value = r.team_id
-        roster.value = r.people
+        if (mine === opening && !dirty.value) {
+          rosterTeamId.value = r.team_id
+          roster.value = r.people
+        }
       } catch {
         /* roster is extra; the set still opens */
       }
     }
-    selectedUid.value = null
-    dirty.value = false
     if (missing.length) app.notify(`${app.setsShared ? 'Not found' : 'Not in this library'}: ${missing.join(', ')}`, true)
+    return true
+  }
+
+  /** Remember the saved set now open, so a refresh opens it again. */
+  function keepAsLast(setId: string) {
+    const app = useAppStore()
+    writeLastSet({
+      user: app.user?.id ?? null,
+      setsLibrary: app.setsLibraryId,
+      setId,
+      library: app.libraryId,
+      shared: app.setsShared,
+    })
   }
 
   async function save() {
@@ -171,6 +199,7 @@ export const useSetStore = defineStore('set', () => {
         })
       }
       dirty.value = false
+      keepAsLast(saved.id)
       app.notify(`Saved set "${saved.name}"${app.setsShared ? ' in All libraries' : ''}`)
       app.loadSongs() // refresh "last set" dots
     } catch (e) {
@@ -189,6 +218,7 @@ export const useSetStore = defineStore('set', () => {
   const app = useAppStore()
   let restoreDone = false // the first library's songs have loaded, so saving can start
   let triedFor = '' // the library whose songs were last checked for a copy to bring back
+  let reopenTried = false // the set last open has had its one chance to open again (see reopenLast)
   watch(
     [name, date, naming, entries, dirty, rosterTeamId, roster],
     () => {
@@ -216,19 +246,50 @@ export const useSetStore = defineStore('set', () => {
   // switching back to that library with an empty set panel.
   watch(
     () => [app.setsLibraryId, app.songsLoading, app.songs] as const,
-    ([lib, loading, songs]) => {
+    async ([lib, loading, songs]) => {
       if (!lib || loading || !songs.length || triedFor === lib) return
       triedFor = lib
       restoreDone = true
+      if (entries.value.length || dirty.value) return
       const d = readUnsavedSet()
-      if (!d || entries.value.length || dirty.value) return
       // A shared set has no songs of its own library: all of them come from the org's libraries.
-      restore(d, lib, lib === app.libraryId ? songs : [])
+      // An unsaved set is newer work than the saved set last open, so it comes back first.
+      const back = d ? await restore(d, lib, lib === app.libraryId ? songs : []) : false
+      if (!back) await reopenLast(lib)
     },
     { immediate: true },
   )
 
-  async function restore(d: UnsavedSet, lib: string, songs: SongSummary[]) {
+  // Open the saved set that was open last time, once per visit, if it's in this library (or All
+  // libraries home). Offline, the device's offline copy opens; a set deleted or no longer this
+  // person's to open is forgotten, and the Set panel just starts empty.
+  async function reopenLast(lib: string) {
+    if (reopenTried || entries.value.length || dirty.value) return
+    const last = lastSetFor(readLastSet(), app.user?.id ?? null)
+    if (!last || last.setsLibrary !== lib) return
+    reopenTried = true
+    try {
+      await open(last.setId, true)
+    } catch (e) {
+      if (e instanceof ApiError && lastSetGone(e.status)) writeLastSet(null)
+    }
+  }
+
+  // Picking another library (or All libraries) leaves the open set behind once its sets live
+  // somewhere else, since saving would put it there: forget it then. Within All libraries, keep
+  // the library picked so a refresh starts from it.
+  watch(
+    () => [app.libraryId, app.songsFromAll] as const,
+    ([libId, all], [oldLib, oldAll]) => {
+      if (!oldLib || (libId === oldLib && all === oldAll)) return
+      const last = readLastSet()
+      if (!last) return
+      if (last.setsLibrary !== app.setsLibraryId) writeLastSet(null)
+      else if (last.library !== libId) writeLastSet({ ...last, library: libId })
+    },
+  )
+
+  async function restore(d: UnsavedSet, lib: string, songs: SongSummary[]): Promise<boolean> {
     // Songs picked from other libraries need those libraries' song lists to come back.
     const others: Record<string, SongSummary[]> = {}
     const libs = otherLibrariesIn(d).filter((id) => app.libraries.some((l) => l.id === id))
@@ -241,10 +302,10 @@ export const useSetStore = defineStore('set', () => {
           ),
         ),
       )
-      if (app.setsLibraryId !== lib || entries.value.length || dirty.value) return
+      if (app.setsLibraryId !== lib || entries.value.length || dirty.value) return true
     }
     const kept = unsavedSetFor(d, lib, app.user?.id ?? null, songs, others)
-    if (!kept) return
+    if (!kept) return false
     entries.value = kept.map((e) => ({ uid: nextUid++, libraryId: lib, ...e }))
     name.value = d.name || ''
     date.value = typeof d.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : ''
@@ -254,6 +315,7 @@ export const useSetStore = defineStore('set', () => {
     roster.value = Array.isArray(d.roster) ? d.roster : []
     dirty.value = true
     app.notify('Brought back your unsaved set')
+    return true
   }
 
   // Signing out removes the unsaved set from this device.
