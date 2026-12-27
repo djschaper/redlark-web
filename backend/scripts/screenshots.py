@@ -20,6 +20,7 @@ Writes OUT_DIR/*.png and OUT_DIR/index.md (one line per picture: file name and c
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import socket
 import subprocess
@@ -168,6 +169,8 @@ REPORTS_PAGE = (
 )
 # The set being built but not saved, kept on the device through a refresh.
 UNSAVED_SET = ("frontend/src/lib/unsavedSet.ts", "frontend/src/stores/set.ts")
+# The saved set last open, opened again after a refresh.
+LAST_SET = ("frontend/src/lib/lastSet.ts", "frontend/src/stores/set.ts", "frontend/src/stores/app.ts")
 
 
 HEADER = ("frontend/src/components/NavHeader.vue",)
@@ -180,6 +183,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "search": SEARCH,
     "mixed": MIXED_SET,
     "unsaved": UNSAVED_SET,
+    "lastset": LAST_SET,
     "swipe": SONG_VIEW,
     "song": SONG_VIEW,
     "fit": (),
@@ -410,6 +414,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 mixed_set(page, base, label, mobile, snap, song, day)
             if want("unsaved"):
                 unsaved_set(page, base, label, mobile, snap)
+            if want("lastset"):
+                last_set(page, base, label, mobile, snap)
 
             if mobile and want("swipe"):
                 swipe_through_set(ctx, page, base, label, snap)
@@ -558,7 +564,7 @@ def mixed_set(page, base: str, label: str, mobile: bool, snap, song: str, day: s
     the organization's All libraries home and points at each song where it is (checked): nothing is
     copied into Grace Church."""
     page.goto(f"{base}/")
-    page.evaluate("localStorage.removeItem('redlark.unsavedSet')")
+    page.evaluate("localStorage.removeItem('redlark.unsavedSet'); localStorage.removeItem('redlark.lastSet')")
     page.reload()
     page.locator(".songs-library select").select_option(label="All libraries")
     page.locator("#song-list .song-library").first.wait_for()
@@ -599,7 +605,7 @@ def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:
     lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
     saved_before = len(page.request.get(f"{base}/api/libraries/{lib_id}/sets").json())
     page.goto(f"{base}/")
-    page.evaluate("localStorage.removeItem('redlark.unsavedSet')")
+    page.evaluate("localStorage.removeItem('redlark.unsavedSet'); localStorage.removeItem('redlark.lastSet')")
     page.reload()
     for title in ("Be Thou My Vision", "Come Thou Fount", "Amazing Grace"):
         # The + button only shows on hover on a computer, so press it directly.
@@ -623,6 +629,66 @@ def unsaved_set(page, base: str, label: str, mobile: bool, snap) -> None:
     if len(page.request.get(f"{base}/api/libraries/{lib_id}/sets").json()) != saved_before:
         raise SystemExit("Keeping the unsaved set added a saved set")
     page.evaluate("localStorage.removeItem('redlark.unsavedSet')")
+    page.goto(f"{base}/")
+
+
+def _set_titles(page) -> list[str]:
+    return [t.strip() for t in page.locator("#set-song-list li.song .song-title-container").all_inner_texts()]
+
+
+def last_set(page, base: str, label: str, mobile: bool, snap) -> None:
+    """Open a saved set, refresh the page, and check the same set is open again: as the saved set (not
+    an unsaved one), in its own library even when another library is the one to open first. Also
+    checks that a set changed but not saved comes back as the unsaved set instead, and that a set
+    that's gone leaves the Set panel empty."""
+    page.goto(f"{base}/")
+    page.evaluate("localStorage.removeItem('redlark.unsavedSet'); localStorage.removeItem('redlark.lastSet')")
+    page.goto(f"{base}/sets")
+    page.locator("#set-list li.set", has_text=SET_NAME).click()
+    page.locator("#set-song-list li.song").first.wait_for()
+    before = _set_titles(page)
+    date = page.locator("#set .date-text").inner_text().strip()
+
+    # Another library set to open first (Libraries page): the set's own library still opens.
+    youth = next(lib["id"] for lib in page.request.get(f"{base}/api/libraries").json() if lib["name"] == "Youth ministry")
+    page.evaluate(f"localStorage.setItem('redlark.defaultLibrary', {json.dumps(youth)})")
+    page.goto(f"{base}/")
+    if mobile:
+        page.locator(".tab-bar").get_by_role("button", name="Set").click()
+    page.locator("#set-song-list li.song").nth(len(before) - 1).wait_for()
+    if _set_titles(page) != before or page.locator("#set .date-text").inner_text().strip() != date:
+        raise SystemExit(f"The set that was open didn't come back after a refresh: {_set_titles(page)}")
+    if page.locator("#set .chip.warn", has_text="Unsaved").count():
+        raise SystemExit("The set that was open came back as an unsaved set")
+    picked = page.eval_on_selector(".songs-library select", "el => el.options[el.selectedIndex].text")
+    if picked != "Grace Church":
+        raise SystemExit(f"The set came back in the wrong library: {picked}")
+    snap(page, f"{label}-last-set.png", f"After a refresh: the set that was open is open again ({label})")
+    page.evaluate("localStorage.removeItem('redlark.defaultLibrary')")
+
+    # Changed but not saved: the changes come back, as the unsaved set.
+    if mobile:
+        page.locator(".tab-bar").get_by_role("button", name="Songs").click()
+    page.locator("#songs li.song", has_text="Holy, Holy, Holy").locator("button.add").dispatch_event("click")
+    page.wait_for_timeout(300)
+    page.reload()
+    if mobile:
+        page.locator(".tab-bar").get_by_role("button", name="Set").click()
+    page.locator("#set .chip.warn", has_text="Unsaved").wait_for()
+    if _set_titles(page) != [*before, "Holy, Holy, Holy"]:
+        raise SystemExit(f"The changed set didn't come back as the unsaved set: {_set_titles(page)}")
+
+    # A set that's gone (deleted, or no longer this person's): the Set panel starts empty.
+    page.evaluate(
+        "localStorage.removeItem('redlark.unsavedSet');"
+        "const d = JSON.parse(localStorage.getItem('redlark.lastSet'));"
+        "d.setId = 'no-such-set'; localStorage.setItem('redlark.lastSet', JSON.stringify(d))"
+    )
+    page.reload()
+    page.locator("#songs li.song").first.wait_for(state="attached")
+    page.wait_for_function("localStorage.getItem('redlark.lastSet') === null", timeout=10000)
+    if page.locator("#set-song-list li.song").count():
+        raise SystemExit("A set that's gone still filled the Set panel")
     page.goto(f"{base}/")
 
 
