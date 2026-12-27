@@ -174,6 +174,8 @@ LAST_SET = ("frontend/src/lib/lastSet.ts", "frontend/src/stores/set.ts", "fronte
 
 
 HEADER = ("frontend/src/components/NavHeader.vue",)
+# Full screen's list of the set's songs, opened by its button and by a swipe in from the left edge.
+SET_DRAWER = ("frontend/src/components/SetDrawer.vue", "frontend/src/lib/edgeSwipe.ts")
 
 # Each group of pictures by name, with the files it shows. "song" is the standard layout and Fit;
 # "fit" is Fit alone, picked only by name, for a change that leaves the standard layout as it was.
@@ -187,6 +189,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "swipe": SONG_VIEW,
     "song": SONG_VIEW,
     "fit": (),
+    "drawer": SET_DRAWER,
     "colors": COLORS,
     "settings": SETTINGS_PAGE,
     "teams": TEAMS_PAGE,
@@ -421,6 +424,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 swipe_through_set(ctx, page, base, label, snap)
             if want("song") or want("fit"):
                 song_layouts(page, base, label, mobile, snap, standard=want("song"))
+            if want("drawer"):
+                set_drawer(ctx, page, base, label, mobile, snap)
             if not mobile and want("colors"):
                 color_themes(page, base, label, snap)
             if mobile and want("colors"):
@@ -902,6 +907,78 @@ def swipe_through_set(ctx, page, base: str, label: str, snap) -> None:
 
     drag(box["x"] + box["width"] * 0.2, mid_y, 170, 0)
     nav.filter(has_text="1 / 4").wait_for(timeout=5000)
+
+
+def set_drawer(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
+    """Full screen on the set's first song, then the set's songs in the list that slides in from the
+    left: opened with its button, a song picked from it, and on a phone opened by swiping in from the
+    screen's left edge with real touch input (checked: the run fails if it doesn't open or close)."""
+    page.goto(f"{base}/sets")
+    page.locator("#set-list li.set", has_text=SET_NAME).click()
+    page.locator("#set-song-list li.song").first.locator(".song-title-container").click()
+    page.locator("#preview-window .song-sheet").wait_for()
+    nav = page.locator(".set-nav-label")
+    nav.filter(has_text="1 / 4").wait_for()
+    toolbar = page.locator(".song-toolbar")
+    toolbar.get_by_role("button", name="Full screen", exact=True).click()
+    page.locator("#preview-window.is-fullscreen").wait_for()
+    list_button = page.locator(".set-list-btn")
+    list_button.click()
+    page.locator(".set-drawer-root.open").wait_for()
+    snap(
+        page,
+        f"{label}-set-drawer.png",
+        f"Full screen: the set's songs, opened with the list button at top left ({label})",
+    )
+
+    page.locator(".set-drawer-song", has_text="Holy, Holy, Holy").click()
+    nav.filter(has_text="3 / 4").wait_for(timeout=5000)
+    page.locator(".set-drawer-root:not(.open)").wait_for()
+    snap(page, f"{label}-set-drawer-picked.png", f"After picking the third song: it opens in full screen ({label})")
+
+    if not mobile:
+        list_button.click()
+        page.locator(".set-drawer-root.open").wait_for()
+        # The browser's own full screen takes Esc for itself; the stand-in that fills the window doesn't.
+        native = page.evaluate("!!document.fullscreenElement")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(400)
+        if page.locator(".set-drawer-root.open").count():
+            raise SystemExit("Esc didn't close the set's songs")
+        if not native and not page.locator("#preview-window.is-fullscreen").count():
+            raise SystemExit("Esc in the set's songs left full screen instead of closing the list")
+    else:
+        cdp = ctx.new_cdp_session(page)
+        box = page.locator("#preview-window").bounding_box()
+        mid_y = box["y"] + box["height"] / 2
+
+        def drag(x0: float, dx: float, hold=None) -> None:
+            start = {"x": x0, "y": mid_y, "id": 1}
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [start]})
+            for i in range(1, 11):
+                point = {"x": x0 + dx * i / 10, "y": mid_y + 2 * i / 10, "id": 1}
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [point]})
+                page.wait_for_timeout(16)
+            if hold:
+                hold()
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+        drag(
+            box["x"] + 6,
+            180,
+            hold=lambda: snap(
+                page, f"{label}-set-drawer-pull.png", "Swiping in from the left edge: the list follows the finger"
+            ),
+        )
+        page.locator(".set-drawer-root.open").wait_for(timeout=5000)
+        if "3 / 4" not in nav.inner_text():
+            raise SystemExit("Swiping in from the left edge changed the song")
+        snap(page, f"{label}-set-drawer-swiped.png", "After the swipe: the set's songs are open, the third song marked")
+        drag(box["x"] + 250, -200)
+        page.locator(".set-drawer-root:not(.open)").wait_for(timeout=5000)
+    if page.locator("#preview-window.is-fullscreen").count():
+        toolbar.get_by_role("button", name="Exit full screen", exact=True).click()
+    page.locator("#preview-window:not(.is-fullscreen)").wait_for()
 
 
 def main() -> None:
