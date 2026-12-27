@@ -285,6 +285,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
   overflow-y: auto;
   flex: 1;
   scrollbar-width: thin;
+  /* Set on the scroller itself, since a scroller doesn't take its parent's touch-action: the list
+     scrolls up and down, and a sideways swipe is ours, to close it. */
+  touch-action: pan-y;
 }
 
 .set-drawer-song {
