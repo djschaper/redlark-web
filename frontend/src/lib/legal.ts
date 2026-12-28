@@ -4,16 +4,16 @@
 
 export const LEGAL = {
   /** Who runs this Redlark server: a person's or organization's name. */
-  operator: '[Operator name]',
+  operator: 'Derek Schaper',
   /** Where people can ask about their data or these terms. */
-  contactEmail: '[contact email]',
+  contactEmail: 'derek.j.schaper@gmail.com',
   /** The day the current version took effect. */
-  effective: '[Effective date]',
+  effective: 'December 28, 2026',
   /** How long backup copies of attached audio and PDF files are kept after they're deleted. */
-  attachmentBackupDays: '[number of]',
+  attachmentBackupDays: '30',
   /** The province whose laws govern the terms. */
   province: 'British Columbia',
-  DRAFT: true,
+  DRAFT: false,
 }
 
 /** True while any value above is still a placeholder. */
