@@ -227,6 +227,63 @@ and passwords don't go to Sentry; they hold the error, where in the code it happ
 address. Browser errors go through the server (`/api/client-errors`, limited to a few a minute per
 address), so they use the same DSN.
 
+## 8. Email with Amazon SES (account confirmation and password reset)
+
+Optional. Without it Redlark works as before: sign-up signs in right away, and a forgotten password
+is reset on the server with `docker compose exec app uv run --no-sync redlark set-password EMAIL`.
+With it, new accounts confirm their email address before they can log in, and the log-in page offers
+**Forgot password?**. Turn on open sign-up (`REDLARK_ALLOW_SIGNUP=true`) only after this works.
+
+Redlark sends over SMTP on port 587 (Lightsail blocks port 25). Use the same region as the server,
+**us-west-2**. The example below uses `redlark.ca` with its DNS at GoDaddy.
+
+1. **Verify the domain.** In the **Amazon SES** console (region us-west-2), **Configuration**,
+   **Identities**, **Create identity**: choose **Domain**, enter `redlark.ca`.
+   - Under **Advanced DKIM settings** keep **Easy DKIM**, **RSA_2048_BIT**.
+   - Tick **Use a custom MAIL FROM domain**, enter `mail` (so `mail.redlark.ca`), and pick
+     **Use default MAIL FROM domain** for when the MX record isn't found.
+   - Create the identity. SES lists DNS records to add.
+2. **Add the DNS records at GoDaddy** (**My Products**, the domain, **DNS**, **Add New Record**).
+   In GoDaddy's **Name** field, leave off `.redlark.ca`.
+   - The 3 **CNAME** records for DKIM: name `xxxx._domainkey`, value `xxxx.dkim.amazonses.com`.
+   - **MX** for the MAIL FROM domain: name `mail`, value `feedback-smtp.us-west-2.amazonses.com`, priority `10`.
+   - **TXT** for the MAIL FROM domain: name `mail`, value `v=spf1 include:amazonses.com ~all`.
+   - Keep the existing DMARC record (`_dmarc`). With DKIM signing as `redlark.ca` and the MAIL FROM
+     on `mail.redlark.ca`, Redlark's email passes DMARC, so `p=quarantine` won't send it to spam.
+
+   SES shows the identity as **Verified** once it sees the records (minutes, sometimes a few hours).
+3. **Leave the sandbox.** New SES accounts can only send to addresses you've verified, 200 a day.
+   In SES, **Get set up** (or **Account dashboard**), **Request production access**: mail type
+   **Transactional**, website `https://redlark.ca`, and describe it, for example "Account
+   confirmation and password reset emails for Redlark, a worship song library app. Only sent when a
+   person signs up or asks to reset their password." AWS usually answers within a day. Until then you
+   can test by also verifying your own email address as an identity.
+4. **Create SMTP credentials.** In SES, **SMTP settings**, **Create SMTP credentials**. This makes an
+   IAM user that can only send email. Copy the **SMTP user name** and **SMTP password** (shown once;
+   they are not your AWS access keys).
+5. **Set them on the server** in `~/redlark-web/deploy/lightsail/.env`:
+
+   ```
+   REDLARK_PUBLIC_URL=https://redlark.ca
+   REDLARK_MAIL_FROM="Redlark <no-reply@redlark.ca>"
+   REDLARK_SMTP_HOST=email-smtp.us-west-2.amazonaws.com
+   REDLARK_SMTP_USERNAME=<SMTP user name>
+   REDLARK_SMTP_PASSWORD=<SMTP password>
+   ```
+
+   then `docker compose up -d`. `REDLARK_PUBLIC_URL` is used for the links in the emails, so it must
+   be the address people open the site at.
+6. **Test it:** log out, choose **Forgot password?** and enter your own email. If no email comes,
+   `docker compose logs app | grep -i email` shows why.
+7. **Open sign-up:** add `REDLARK_ALLOW_SIGNUP=true` to `.env` and `docker compose up -d`.
+
+Each organization gets 2 GB for song files (`REDLARK_ORG_STORAGE_MB`, default `2048`). To give one
+organization more, by its name or id:
+
+```bash
+docker compose exec app uv run --no-sync redlark set-org-storage "Derek's organization" 8192
+```
+
 ## Updating
 
 Every push to `v2` publishes a new image (the **Publish image** workflow, a few minutes). To have

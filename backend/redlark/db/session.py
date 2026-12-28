@@ -32,6 +32,7 @@ def create_all(engine: Engine) -> None:
     Base.metadata.create_all(engine)
     _add_set_dates(engine)
     _add_user_disabled(engine)
+    _add_account_columns(engine)
 
 
 def _add_user_disabled(engine: Engine) -> None:
@@ -40,6 +41,22 @@ def _add_user_disabled(engine: Engine) -> None:
         return
     with engine.begin() as conn:
         conn.execute(text("ALTER TABLE users ADD COLUMN disabled_at TIMESTAMP"))
+
+
+def _add_account_columns(engine: Engine) -> None:
+    """Columns added by migration 0008, for a SQLite database made by an older ``create_all``:
+    existing accounts count as confirmed, and organizations get the server's default storage cap."""
+    insp = inspect(engine)
+    users = {c["name"] for c in insp.get_columns("users")}
+    orgs = {c["name"] for c in insp.get_columns("organizations")}
+    if "email_verified_at" in users and "storage_limit_mb" in orgs:
+        return
+    with engine.begin() as conn:
+        if "email_verified_at" not in users:
+            conn.execute(text("ALTER TABLE users ADD COLUMN email_verified_at DATETIME"))
+            conn.execute(text("UPDATE users SET email_verified_at = created_at"))
+        if "storage_limit_mb" not in orgs:
+            conn.execute(text("ALTER TABLE organizations ADD COLUMN storage_limit_mb INTEGER"))
 
 
 def _add_set_dates(engine: Engine) -> None:

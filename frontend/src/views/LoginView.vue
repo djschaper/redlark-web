@@ -1,61 +1,171 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from '../lib/api'
+import { api, ApiError } from '../lib/api'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
 const router = useRouter()
 const route = useRoute()
 
-const signingUp = ref(false)
+// login / signup / forgot: forms. sent: "check your email". reset and verify: opened from an emailed link.
+type Mode = 'login' | 'signup' | 'forgot' | 'sent' | 'reset' | 'verify'
+const mode = ref<Mode>(
+  route.name === 'reset-password' ? 'reset' : route.name === 'verify-email' ? 'verify' : route.query.forgot ? 'forgot' : 'login',
+)
 const email = ref('')
 const password = ref('')
 const name = ref('')
 const libraryName = ref('')
 const error = ref('')
+const notice = ref('')
 const busy = ref(false)
+// What the "check your email" screen is about, and whether it can send a confirmation again.
+const sentFor = ref<'verify' | 'reset'>('verify')
+const unconfirmed = ref(false)
 
-async function submit() {
+const emailOn = computed(() => !!app.info?.email_enabled)
+const token = computed(() => (typeof route.query.token === 'string' ? route.query.token : ''))
+
+async function signedIn(user: NonNullable<typeof app.info>['user']) {
+  if (app.info) app.info.user = user
+  await app.loadLibraries()
+  router.replace((route.query.next as string) || '/')
+}
+
+async function run(fn: () => Promise<void>) {
   error.value = ''
+  notice.value = ''
   busy.value = true
   try {
-    const res = signingUp.value
-      ? await api.signup({ email: email.value, password: password.value, name: name.value, library_name: libraryName.value })
-      : await api.login(email.value, password.value)
-    if (app.info) app.info.user = res.user
-    await app.loadLibraries()
-    router.replace((route.query.next as string) || '/')
+    await fn()
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
     busy.value = false
   }
 }
+
+function submit() {
+  run(async () => {
+    unconfirmed.value = false
+    if (mode.value === 'signup') {
+      const res = await api.signup({ email: email.value, password: password.value, name: name.value, library_name: libraryName.value })
+      if (res.verify) {
+        sentFor.value = 'verify'
+        mode.value = 'sent'
+        return
+      }
+      await signedIn(res.user ?? null)
+    } else if (mode.value === 'forgot') {
+      await api.forgotPassword(email.value)
+      sentFor.value = 'reset'
+      mode.value = 'sent'
+    } else if (mode.value === 'reset') {
+      const res = await api.resetPassword(token.value, password.value)
+      await signedIn(res.user)
+    } else {
+      try {
+        const res = await api.login(email.value, password.value)
+        await signedIn(res.user)
+      } catch (e) {
+        // 403: right password, but the account's email isn't confirmed yet.
+        if (e instanceof ApiError && e.status === 403 && emailOn.value && /confirm your email/i.test(e.message)) unconfirmed.value = true
+        throw e
+      }
+    }
+  })
+}
+
+function resend() {
+  run(async () => {
+    await api.resendVerification(email.value)
+    unconfirmed.value = false
+    notice.value = `We sent a new link to ${email.value}.`
+  })
+}
+
+function show(next: Mode) {
+  mode.value = next
+  error.value = ''
+  notice.value = ''
+  unconfirmed.value = false
+  if (route.name !== 'login') router.replace({ name: 'login' })
+}
+
+onMounted(() => {
+  if (mode.value !== 'verify') return
+  run(async () => {
+    const res = await api.verifyEmail(token.value)
+    await signedIn(res.user)
+  })
+})
 </script>
 
 <template>
   <div class="login-page">
-    <form class="login-card" @submit.prevent="submit">
+    <div v-if="mode === 'sent'" class="login-card">
+      <h1><span class="brand-dot" aria-hidden="true"></span>Check your email</h1>
+      <p v-if="sentFor === 'verify'" class="login-text">
+        We sent a link to <strong>{{ email }}</strong>. Open it to confirm your email address and start using Redlark.
+      </p>
+      <p v-else class="login-text">
+        If <strong>{{ email }}</strong> has a Redlark account, we sent it a link to choose a new password. The link expires in 1 hour.
+      </p>
+      <p v-if="notice" class="login-notice">{{ notice }}</p>
+      <p v-if="error" class="error-text">{{ error }}</p>
+      <button v-if="sentFor === 'verify'" type="button" class="btn secondary" :disabled="busy" @click="resend">Send the email again</button>
+      <button type="button" class="link" @click="show('login')">Back to log in</button>
+    </div>
+
+    <div v-else-if="mode === 'verify'" class="login-card">
       <h1><span class="brand-dot" aria-hidden="true"></span>Redlark</h1>
-      <input v-model="email" class="text-input" type="email" placeholder="Email" aria-label="Email" autocomplete="username" required />
+      <p v-if="busy || !error" class="login-text">Confirming your email address…</p>
+      <p v-if="error" class="error-text">{{ error }}</p>
+      <button v-if="error" type="button" class="btn" @click="show('login')">Go to log in</button>
+    </div>
+
+    <form v-else class="login-card" @submit.prevent="submit">
+      <h1><span class="brand-dot" aria-hidden="true"></span>Redlark</h1>
+      <p v-if="mode === 'forgot'" class="login-text">Enter your account's email and we'll send you a link to choose a new password.</p>
+      <p v-if="mode === 'reset'" class="login-text">Choose a new password. You'll be signed out on your other devices.</p>
       <input
+        v-if="mode !== 'reset'"
+        v-model="email"
+        class="text-input"
+        type="email"
+        placeholder="Email"
+        aria-label="Email"
+        autocomplete="username"
+        required
+      />
+      <input
+        v-if="mode !== 'forgot'"
         v-model="password"
         class="text-input"
         type="password"
-        placeholder="Password"
-        aria-label="Password"
-        :autocomplete="signingUp ? 'new-password' : 'current-password'"
+        :placeholder="mode === 'reset' ? 'New password' : 'Password'"
+        :aria-label="mode === 'reset' ? 'New password' : 'Password'"
+        :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
+        :minlength="mode === 'login' ? undefined : 8"
         required
       />
-      <template v-if="signingUp">
+      <template v-if="mode === 'signup'">
         <input v-model="name" class="text-input" placeholder="Your name" />
         <input v-model="libraryName" class="text-input" placeholder="Library name (e.g. your church)" />
       </template>
       <p v-if="error" class="error-text">{{ error }}</p>
-      <button class="btn" type="submit" :disabled="busy">{{ signingUp ? 'Create account' : 'Log in' }}</button>
-      <button v-if="app.info?.allow_signup" type="button" class="link" @click="signingUp = !signingUp">
-        {{ signingUp ? 'I already have an account' : 'Create an account' }}
+      <p v-if="notice" class="login-notice">{{ notice }}</p>
+      <button class="btn" type="submit" :disabled="busy">
+        {{ { login: 'Log in', signup: 'Create account', forgot: 'Send reset link', reset: 'Save new password' }[mode] }}
+      </button>
+      <button v-if="unconfirmed" type="button" class="btn secondary" :disabled="busy" @click="resend">
+        Send the confirmation email again
+      </button>
+      <button v-if="mode === 'login' && emailOn" type="button" class="link" @click="show('forgot')">Forgot password?</button>
+      <button v-if="mode === 'forgot' || mode === 'reset'" type="button" class="link" @click="show('login')">Back to log in</button>
+      <button v-if="app.info?.allow_signup && (mode === 'login' || mode === 'signup')" type="button" class="link" @click="show(mode === 'signup' ? 'login' : 'signup')">
+        {{ mode === 'signup' ? 'I already have an account' : 'Create an account' }}
       </button>
     </form>
   </div>
@@ -99,6 +209,17 @@ async function submit() {
   height: 11px;
   border-radius: 50%;
   background: #e0523f;
+}
+
+.login-card .login-text {
+  color: var(--text);
+  margin: 0 0 4px;
+  line-height: 1.45;
+}
+
+.login-card .login-notice {
+  color: var(--muted);
+  margin: 0;
 }
 
 .login-card .btn {

@@ -16,6 +16,9 @@ const offline = useOfflineStore()
 const route = useRoute()
 const router = useRouter()
 const ready = ref(false)
+// Pages for signing in, which need no account and show no header.
+const ACCOUNT_PAGES = new Set(['login', 'verify-email', 'reset-password'])
+const accountPage = computed(() => ACCOUNT_PAGES.has(String(route.name)))
 
 // Dark mode also on <html>, so the page behind the app, scrollbars and form controls match.
 watchEffect(() => {
@@ -27,7 +30,7 @@ const error = ref('')
 onMounted(async () => {
   try {
     await app.load()
-    if (app.needsLogin && route.name !== 'login') router.replace({ name: 'login', query: { next: route.fullPath } })
+    if (app.needsLogin && !accountPage.value) router.replace({ name: 'login', query: { next: route.fullPath } })
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -65,7 +68,7 @@ const hintDismissed = ref(
 )
 const phone = window.matchMedia('(pointer: coarse) and (max-width: 900px)').matches
 const showInstallHint = computed(
-  () => phone && !installed.value && !hintDismissed.value && !!app.user && !app.isLocal && offline.supported && route.name !== 'login',
+  () => phone && !installed.value && !hintDismissed.value && !!app.user && !app.isLocal && offline.supported && !accountPage.value,
 )
 function dismissHint() {
   hintDismissed.value = true
@@ -98,7 +101,7 @@ async function openUpdate() {
 
 <template>
   <div id="app-root" :class="{ dark: app.dark }">
-    <NavHeader v-if="route.name !== 'login'" />
+    <NavHeader v-if="!accountPage" />
     <div v-if="updateUrl" class="update-banner">
       Redlark {{ updateVersion }} is available.
       <a href="#" @click.prevent="openUpdate">Download</a>

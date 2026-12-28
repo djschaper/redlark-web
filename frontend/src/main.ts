@@ -14,6 +14,9 @@ const router = createRouter({
     { path: '/', name: 'home', component: HomeView },
     { path: '/sets', name: 'sets', component: HomeView, props: { openSets: true } },
     { path: '/login', name: 'login', component: () => import('./views/LoginView.vue') },
+    // Opened from links Redlark emails: confirm a new account, or choose a new password.
+    { path: '/verify-email', name: 'verify-email', component: () => import('./views/LoginView.vue') },
+    { path: '/reset-password', name: 'reset-password', component: () => import('./views/LoginView.vue') },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
     { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue') },
     { path: '/libraries', name: 'libraries', component: () => import('./views/LibrariesView.vue') },

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -10,7 +11,7 @@ from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from .db.models import ROLES, Membership, OrgLibrary, OrgMember, OrgSharedSets, User, UserSession
+from .db.models import ROLES, EmailToken, Membership, OrgLibrary, OrgMember, OrgSharedSets, User, UserSession
 
 SESSION_COOKIE = "redlark_session"
 _hasher = PasswordHasher()
@@ -27,13 +28,23 @@ def verify_password(password_hash: str, password: str) -> bool:
         return False
 
 
-def create_user(db: Session, email: str, password: str, name: str = "", is_admin: bool = False) -> User:
+def create_user(
+    db: Session, email: str, password: str, name: str = "", is_admin: bool = False, verified: bool = True
+) -> User:
+    """Add an account. ``verified=False`` (sign-up with email set up) leaves it waiting for its owner
+    to open the confirmation link; accounts made by an owner or on the server count as confirmed."""
     email = email.strip().lower()
     if db.scalar(select(User).where(User.email == email)):
         raise ValueError(f"A user with email {email} already exists")
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters")
-    user = User(email=email, name=name or email.split("@")[0], password_hash=hash_password(password), is_admin=is_admin)
+    user = User(
+        email=email,
+        name=name or email.split("@")[0],
+        password_hash=hash_password(password),
+        is_admin=is_admin,
+        email_verified_at=datetime.now(UTC) if verified else None,
+    )
     db.add(user)
     db.flush()
     return user
@@ -45,12 +56,66 @@ def set_password(db: Session, email: str, password: str) -> User:
     user = db.scalar(select(User).where(User.email == email))
     if user is None:
         raise ValueError(f"No user with email {email}")
+    return replace_password(db, user, password)
+
+
+def replace_password(db: Session, user: User, password: str) -> User:
+    """New password for ``user``: signs out all of their sessions and voids unused reset links."""
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters")
     user.password_hash = hash_password(password)
     db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    db.execute(delete(EmailToken).where(EmailToken.user_id == user.id, EmailToken.purpose == "reset"))
     db.flush()
     return user
+
+
+# ---------------------------------------------------------------- links sent by email
+
+TOKEN_HOURS = {"verify": 48, "reset": 1}
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def issue_token(db: Session, user: User, purpose: str) -> str:
+    """A new single-use link token for ``user``. Earlier unused ones for the same purpose stop working."""
+    now = datetime.now(UTC)
+    db.execute(
+        delete(EmailToken).where(
+            EmailToken.user_id == user.id, EmailToken.purpose == purpose, EmailToken.used_at.is_(None)
+        )
+    )
+    db.execute(delete(EmailToken).where(EmailToken.expires_at < now - timedelta(days=7)))
+    token = secrets.token_urlsafe(32)
+    db.add(
+        EmailToken(
+            token_hash=_token_hash(token),
+            user_id=user.id,
+            purpose=purpose,
+            created_at=now,
+            expires_at=now + timedelta(hours=TOKEN_HOURS[purpose]),
+        )
+    )
+    db.flush()
+    return token
+
+
+def use_token(db: Session, token: str, purpose: str) -> User | None:
+    """The user a link token is for, marking it used; None if it's unknown, used or expired."""
+    if not token:
+        return None
+    row = db.scalar(select(EmailToken).where(EmailToken.token_hash == _token_hash(token)))
+    if row is None or row.purpose != purpose or row.used_at is not None:
+        return None
+    now = datetime.now(UTC)
+    expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
+    if expires < now:
+        return None
+    row.used_at = now
+    db.flush()
+    return db.get(User, row.user_id)
 
 
 def authenticate(db: Session, email: str, password: str) -> User | None:

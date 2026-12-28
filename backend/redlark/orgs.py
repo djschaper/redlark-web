@@ -13,11 +13,12 @@ Rules kept here so the API, the CLI and tests share them:
 
 from __future__ import annotations
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .db.models import (
     ORG_ROLES,
+    AttachmentRow,
     Library,
     Membership,
     Organization,
@@ -52,6 +53,28 @@ def org_role(db: Session, user: User, org_id: str) -> str | None:
 def library_org_id(db: Session, library_id: str) -> str | None:
     link = db.get(OrgLibrary, library_id)
     return link.org_id if link else None
+
+
+# ---------------------------------------------------------------- song file space
+
+
+def storage_limit_bytes(org: Organization, default_mb: int) -> int | None:
+    """An organization's cap on song file space in bytes, or None for no cap."""
+    mb = org.storage_limit_mb if org.storage_limit_mb is not None else default_mb
+    return mb * 1024 * 1024 if mb > 0 else None
+
+
+def storage_used_bytes(db: Session, org_id: str) -> int:
+    """Bytes of song files (attachments not deleted) in all of an organization's libraries."""
+    org_libs = select(OrgLibrary.library_id).where(OrgLibrary.org_id == org_id)
+    return int(
+        db.scalar(
+            select(func.coalesce(func.sum(AttachmentRow.size_bytes), 0)).where(
+                AttachmentRow.library_id.in_(org_libs), AttachmentRow.deleted_at.is_(None)
+            )
+        )
+        or 0
+    )
 
 
 def orgs_for(db: Session, user: User) -> list[tuple[Organization, str]]:

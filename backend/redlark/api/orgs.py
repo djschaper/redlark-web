@@ -46,7 +46,17 @@ class OrgIn(BaseModel):
 @router.get("/orgs")
 def list_orgs(ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
     with _db(ctx) as db:
-        return [{"id": o.id, "name": o.name, "role": role} for o, role in orgs.orgs_for(db, user)]
+        return [
+            {
+                "id": o.id,
+                "name": o.name,
+                "role": role,
+                # Song file space across the org's libraries; limit null means no cap.
+                "storage_used_bytes": orgs.storage_used_bytes(db, o.id),
+                "storage_limit_bytes": orgs.storage_limit_bytes(o, ctx.settings.org_storage_mb),
+            }
+            for o, role in orgs.orgs_for(db, user)
+        ]
 
 
 @router.post("/orgs", status_code=201)

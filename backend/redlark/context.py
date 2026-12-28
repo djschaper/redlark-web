@@ -14,6 +14,8 @@ from .config import Settings
 from .db.models import Library, Membership, Organization, OrgLibrary, OrgMember, OrgSharedSets, User
 from .db.session import create_all, make_engine, make_sessionmaker
 from .local_settings import LocalLibrary, LocalSettingsStore
+from .orgs import storage_limit_bytes
+from .ratelimit import RateLimiter
 from .storage.attachments import AttachmentConfig
 from .storage.base import LibraryStore
 from .storage.folder import FolderStore
@@ -41,6 +43,7 @@ class AppContext:
         self.local: LocalSettingsStore | None = None
         self._local_stores: dict[str, tuple[str, LibraryStore]] = {}
         self._lock = threading.Lock()
+        self.limiter = RateLimiter(enabled=settings.rate_limits and self.mode == "server")
         if self.mode == "server":
             engine = make_engine(settings.database_url)
             if settings.database_url.startswith("sqlite"):
@@ -149,6 +152,11 @@ class AppContext:
             if role is None:
                 return None
             shared = db.scalar(select(OrgSharedSets).where(OrgSharedSets.library_id == library_id))
+            org_id = db.scalar(select(OrgLibrary.org_id).where(OrgLibrary.library_id == library_id))
+            org_id = org_id or (shared.org_id if shared is not None else None)
+            org = db.get(Organization, org_id) if org_id else None
+            limit = storage_limit_bytes(org, self.settings.org_storage_mb) if org is not None else None
+            org_quota = (org.id, limit) if org is not None and limit is not None else None
         song_libraries = None
         if shared is not None:
             # Sets made with "All libraries" use songs from the org's libraries this person can open.
@@ -159,5 +167,6 @@ class AppContext:
             read_only=(role == "viewer"),
             attachments=self.attachment_config(self.settings.server_attachments_dir()),
             song_libraries=song_libraries,
+            org_quota=org_quota,
         )
         return store, role

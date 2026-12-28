@@ -58,6 +58,13 @@ def row_to_attachment(row: AttachmentRow) -> Attachment:
     )
 
 
+def _size_text(n: int) -> str:
+    gb = n / (1024**3)
+    if gb >= 1:
+        return f"{gb:g} GB" if gb == int(gb) else f"{gb:.1f} GB"
+    return f"{round(n / (1024**2))} MB"
+
+
 class SqlStore:
     def __init__(
         self,
@@ -66,6 +73,7 @@ class SqlStore:
         read_only: bool = False,
         attachments: AttachmentConfig | None = None,
         song_libraries: list[str] | None = None,
+        org_quota: tuple[str, int] | None = None,
     ):
         self.sessions = sessions
         self.library_id = library_id
@@ -75,6 +83,8 @@ class SqlStore:
         self.song_libraries = frozenset(song_libraries if song_libraries is not None else (library_id,))
         # Attachment bytes live at <root>/<library id>/<attachment id>.
         self.attachments = attachments
+        # (organization id, bytes): the cap on song files across all of the organization's libraries.
+        self.org_quota = org_quota
 
     @classmethod
     def ensure_library(cls, sessions: sessionmaker, name: str, library_id: str | None = None) -> str:
@@ -304,6 +314,11 @@ class SqlStore:
             used = db.scalar(
                 select(func.coalesce(func.sum(AttachmentRow.size_bytes), 0)).where(AttachmentRow.deleted_at.is_(None))
             )
+            org_used = 0
+            if self.org_quota is not None:
+                from ..orgs import storage_used_bytes
+
+                org_used = storage_used_bytes(db, self.org_quota[0])
         folder = cfg.root / self.library_id
         got = receive(src, folder, cfg.max_bytes)
         try:
@@ -314,6 +329,13 @@ class SqlStore:
                 freed = existing.size_bytes if existing else 0
                 if (used or 0) - freed + got.size_bytes > cfg.max_total_bytes:
                     raise AttachmentError("There's no room left for attachments on this server", 507)
+                if self.org_quota is not None and org_used - freed + got.size_bytes > self.org_quota[1]:
+                    limit = self.org_quota[1]
+                    raise AttachmentError(
+                        f"Your organization has used its {_size_text(limit)} of space for song files. "
+                        "Delete some files to make room, or ask the site's admin for more.",
+                        507,
+                    )
                 now = now_iso()
                 if existing is None:
                     if not replace:

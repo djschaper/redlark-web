@@ -11,10 +11,20 @@ services:
       REDLARK_ATTACHMENTS_DIR: /data/attachments
       REDLARK_ATTACHMENT_MAX_MB: ${REDLARK_ATTACHMENT_MAX_MB:-50}
       REDLARK_ATTACHMENTS_MAX_TOTAL_MB: ${REDLARK_ATTACHMENTS_MAX_TOTAL_MB:-10240}
+      # Song file space for each organization in MB (0 = no cap).
+      REDLARK_ORG_STORAGE_MB: ${REDLARK_ORG_STORAGE_MB:-2048}
       REDLARK_COOKIE_SECURE: "true"
-      REDLARK_ALLOW_SIGNUP: "false"
       # Error reports to Sentry: set REDLARK_SENTRY_DSN in .env (empty: errors are only logged).
       REDLARK_SENTRY_DSN: ${REDLARK_SENTRY_DSN:-}
+      REDLARK_ALLOW_SIGNUP: ${REDLARK_ALLOW_SIGNUP:-false}
+      # Email for confirming new accounts and resetting passwords (README.md, "Email with Amazon SES").
+      # Left empty, the app works without email.
+      REDLARK_PUBLIC_URL: ${REDLARK_PUBLIC_URL:-}
+      REDLARK_MAIL_FROM: ${REDLARK_MAIL_FROM:-}
+      REDLARK_SMTP_HOST: ${REDLARK_SMTP_HOST:-}
+      REDLARK_SMTP_PORT: ${REDLARK_SMTP_PORT:-587}
+      REDLARK_SMTP_USERNAME: ${REDLARK_SMTP_USERNAME:-}
+      REDLARK_SMTP_PASSWORD: ${REDLARK_SMTP_PASSWORD:-}
     volumes:
       - redlark-data:/data
     expose:

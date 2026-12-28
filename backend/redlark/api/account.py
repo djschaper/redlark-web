@@ -2,22 +2,26 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from .. import __version__, orgs
+from .. import __version__, mail, orgs, ratelimit
 from ..auth import (
     SESSION_COOKIE,
     authenticate,
     create_user,
     end_session,
+    issue_token,
     membership_role,
+    replace_password,
     role_at_least,
     start_session,
+    use_token,
 )
 from ..context import AppContext
 from ..db.models import ROLES, Library, Membership, Organization, User
@@ -40,6 +44,8 @@ def info(ctx: AppContext = Depends(get_ctx), user: User | None = Depends(optiona
         "mode": ctx.mode,
         "user": _user_out(user),
         "allow_signup": ctx.settings.allow_signup,
+        # Email set up: new accounts confirm their address, and "Forgot password?" works.
+        "email_enabled": ctx.settings.email_enabled,
     }
     if ctx.mode == "local":
         assert ctx.local
@@ -79,36 +85,183 @@ def _server_only(ctx: AppContext) -> None:
         raise HTTPException(400, "Accounts are only used by the hosted app")
 
 
+def _norm_email(email: str) -> str:
+    return email.strip().lower()
+
+
 @router.post("/auth/login")
-def login(data: LoginIn, response: Response, ctx: AppContext = Depends(get_ctx)):
+def login(data: LoginIn, request: Request, response: Response, ctx: AppContext = Depends(get_ctx)):
     _server_only(ctx)
     assert ctx.sessions
+    ip, email = ratelimit.client_ip(request), _norm_email(data.email)
+    lim = ctx.limiter
+    # Only failed tries count, so a church full of people signing in on one network isn't slowed.
+    lim.check(f"login-email:{email}", *ratelimit.LOGIN_FAILS_PER_EMAIL)
+    lim.check(f"login-ip:{ip}", *ratelimit.LOGIN_FAILS_PER_IP)
     with ctx.sessions() as db:
         user = authenticate(db, data.email, data.password)
         if user is None:
+            lim.record(f"login-email:{email}")
+            lim.record(f"login-ip:{ip}")
             raise HTTPException(401, "Incorrect email or password")
         if user.disabled_at is not None:
             raise HTTPException(403, "This account is turned off. Ask your Redlark admin to turn it back on.")
+        if user.email_verified_at is None:
+            # 403 (not 401): the page then offers to send the confirmation email again.
+            raise HTTPException(403, "Please confirm your email address first. Open the link in the email we sent you.")
+        lim.reset(f"login-email:{email}")
         sess = start_session(db, user, ctx.settings.session_days)
         _set_cookie(response, ctx, sess.token)
         # The token is also returned so the desktop app can sync with this account.
         return {"user": _user_out(user), "token": sess.token}
 
 
+def _send_link(ctx: AppContext, tasks: BackgroundTasks, user: User, purpose: str, path: str, message) -> None:
+    """Make a single-use link for ``user`` and email it after the response."""
+    assert ctx.sessions
+    with ctx.sessions() as db:
+        token = issue_token(db, user, purpose)
+        db.commit()
+    subject, body = message(ctx.settings, user.name, mail.link(ctx.settings, f"{path}?token={token}"))
+    tasks.add_task(mail.send, ctx.settings, user.email, subject, body)
+
+
+def _email_rate(ctx: AppContext, request: Request, email: str) -> None:
+    ctx.limiter.hit(f"mail-ip:{ratelimit.client_ip(request)}", *ratelimit.EMAIL_SENDS_PER_IP)
+    ctx.limiter.hit(f"mail-email:{email}", *ratelimit.EMAIL_SENDS_PER_EMAIL)
+
+
 @router.post("/auth/signup", status_code=201)
-def signup(data: SignupIn, response: Response, ctx: AppContext = Depends(get_ctx)):
+def signup(
+    data: SignupIn,
+    request: Request,
+    response: Response,
+    tasks: BackgroundTasks,
+    ctx: AppContext = Depends(get_ctx),
+):
     _server_only(ctx)
     if not ctx.settings.allow_signup:
         raise HTTPException(403, "Sign-up is disabled. Ask a library owner to invite you.")
     assert ctx.sessions
+    email_on = ctx.settings.email_enabled
+    email = _norm_email(data.email)
+    ip = ratelimit.client_ip(request)
+    ctx.limiter.hit(f"signup-ip:{ip}", ctx.settings.signup_limit_per_hour, 3600)
+    if email_on:
+        _email_rate(ctx, request, email)
     with ctx.sessions() as db:
+        existing = db.scalar(select(User).where(User.email == email))
+        if existing is not None and email_on:
+            # Same answer as a new account, so sign-up doesn't tell anyone which emails have accounts.
+            # The owner gets an email pointing them to "Forgot password?".
+            subject, body = mail.already_registered_message(
+                ctx.settings, existing.name, mail.link(ctx.settings, "/login?forgot=1")
+            )
+            tasks.add_task(mail.send, ctx.settings, existing.email, subject, body)
+            response.status_code = 202
+            return {"verify": True, "email": email}
         try:
-            user = create_user(db, data.email, data.password, data.name)
+            user = create_user(db, data.email, data.password, data.name, verified=not email_on)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
         org = orgs.create_org(db, f"{user.name}'s organization", user)
         orgs.create_library(db, org.id, data.library_name or f"{user.name}'s library", user)
         db.commit()
+        if email_on:
+            _send_link(ctx, tasks, user, "verify", "/verify-email", mail.verify_message)
+            response.status_code = 202
+            return {"verify": True, "email": email}
+        sess = start_session(db, user, ctx.settings.session_days)
+        _set_cookie(response, ctx, sess.token)
+        return {"user": _user_out(user), "token": sess.token}
+
+
+class EmailIn(BaseModel):
+    email: str = Field(max_length=255)
+
+
+class TokenIn(BaseModel):
+    token: str = Field(max_length=200)
+
+
+class ResetIn(TokenIn):
+    password: str
+
+
+def _email_on(ctx: AppContext) -> None:
+    _server_only(ctx)
+    if not ctx.settings.email_enabled:
+        raise HTTPException(400, "Email isn't set up on this server. Ask the site's admin to reset your password.")
+
+
+@router.post("/auth/resend-verification", status_code=202)
+def resend_verification(data: EmailIn, request: Request, tasks: BackgroundTasks, ctx: AppContext = Depends(get_ctx)):
+    """Send the confirmation link again. Answers the same whether or not the account exists."""
+    _email_on(ctx)
+    assert ctx.sessions
+    email = _norm_email(data.email)
+    _email_rate(ctx, request, email)
+    with ctx.sessions() as db:
+        user = db.scalar(select(User).where(User.email == email))
+    if user is not None and user.email_verified_at is None:
+        _send_link(ctx, tasks, user, "verify", "/verify-email", mail.verify_message)
+    return {"ok": True}
+
+
+@router.post("/auth/verify-email")
+def verify_email(data: TokenIn, request: Request, response: Response, ctx: AppContext = Depends(get_ctx)):
+    """Confirm an account from its emailed link, and sign in."""
+    _server_only(ctx)
+    assert ctx.sessions
+    ctx.limiter.hit(f"token-ip:{ratelimit.client_ip(request)}", *ratelimit.TOKEN_TRIES_PER_IP)
+    with ctx.sessions() as db:
+        user = use_token(db, data.token, "verify")
+        if user is None:
+            raise HTTPException(400, "This link has expired or was already used. Sign in, or ask for a new link.")
+        if user.disabled_at is not None:
+            raise HTTPException(403, "This account is turned off. Ask your Redlark admin to turn it back on.")
+        if user.email_verified_at is None:
+            user.email_verified_at = datetime.now(UTC)
+        db.commit()
+        sess = start_session(db, user, ctx.settings.session_days)
+        _set_cookie(response, ctx, sess.token)
+        return {"user": _user_out(user), "token": sess.token}
+
+
+@router.post("/auth/forgot-password", status_code=202)
+def forgot_password(data: EmailIn, request: Request, tasks: BackgroundTasks, ctx: AppContext = Depends(get_ctx)):
+    """Email a password reset link. Answers the same whether or not the account exists."""
+    _email_on(ctx)
+    assert ctx.sessions
+    email = _norm_email(data.email)
+    _email_rate(ctx, request, email)
+    with ctx.sessions() as db:
+        user = db.scalar(select(User).where(User.email == email))
+    if user is not None:
+        _send_link(ctx, tasks, user, "reset", "/reset-password", mail.reset_message)
+    return {"ok": True}
+
+
+@router.post("/auth/reset-password")
+def reset_password(data: ResetIn, request: Request, response: Response, ctx: AppContext = Depends(get_ctx)):
+    """Choose a new password from an emailed link. Signs out everywhere else, then signs in here."""
+    _server_only(ctx)
+    assert ctx.sessions
+    ctx.limiter.hit(f"token-ip:{ratelimit.client_ip(request)}", *ratelimit.TOKEN_TRIES_PER_IP)
+    if len(data.password) < 8:
+        raise HTTPException(400, "Password must be at least 8 characters")
+    with ctx.sessions() as db:
+        user = use_token(db, data.token, "reset")
+        if user is None:
+            raise HTTPException(400, "This link has expired or was already used. Ask for a new one.")
+        if user.disabled_at is not None:
+            raise HTTPException(403, "This account is turned off. Ask your Redlark admin to turn it back on.")
+        replace_password(db, user, data.password)
+        # Opening the emailed link proves the address, so an unconfirmed account is confirmed too.
+        if user.email_verified_at is None:
+            user.email_verified_at = datetime.now(UTC)
+        db.commit()
+        ctx.limiter.reset(f"login-email:{user.email}")
         sess = start_session(db, user, ctx.settings.session_days)
         _set_cookie(response, ctx, sess.token)
         return {"user": _user_out(user), "token": sess.token}
