@@ -149,6 +149,13 @@ function chordQuery(): string {
     .join('&')
 }
 
+/** What deleting your account would do (GET /api/auth/me/deletion). */
+export interface DeletionPlan {
+  delete_orgs: { id: string; name: string; libraries: string[] }[]
+  leave_orgs: { id: string; name: string }[]
+  blockers: string[]
+}
+
 export const api = {
   info: () => request<AppInfo>('GET', '/api/info'),
   login: (email: string, password: string) => request<{ user: AppInfo['user'] }>('POST', '/api/auth/login', { email, password }),
@@ -162,6 +169,8 @@ export const api = {
     request<{ user: AppInfo['user'] }>('POST', '/api/auth/reset-password', { token, password }),
   logout: () => request<void>('POST', '/api/auth/logout'),
   updateMe: (data: { name: string }) => request<{ user: AppInfo['user'] }>('PATCH', '/api/auth/me', data),
+  deletionPlan: () => request<DeletionPlan>('GET', '/api/auth/me/deletion'),
+  deleteMe: (password: string) => request<void>('DELETE', '/api/auth/me', { password }),
 
   sendFeedback: (data: { kind: FeedbackKind; message: string; page: string; app_version: string }) =>
     request<FeedbackItem>('POST', '/api/feedback', data),

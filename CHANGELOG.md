@@ -14,6 +14,7 @@ hasn't opened What's new since.
 -->
 
 ## 2026-12-28
+- **Privacy and your account.** Privacy policy and Terms of use open from the sign-in page, and Settings > Your account has Delete my account.
 - **Safer sign-up.** New accounts confirm their email, and the sign-in page has Forgot password.
 - **What's new and Send feedback.** This page lists what has changed in Redlark, and the menu shows a
   dot when there's something you haven't seen. Send feedback, also in the menu, lets you report a

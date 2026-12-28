@@ -6,6 +6,7 @@ import { desktop } from '../lib/desktop'
 import { capoChords, type CapoChords } from '../lib/capo'
 import { chordColor, customChord, printChords, type ChordColor, type PrintChords } from '../lib/chordColor'
 import { colorTheme, customAccent, customHeader, palette, pickTheme, PRESETS } from '../lib/colors'
+import DeleteAccount from '../components/DeleteAccount.vue'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
@@ -197,6 +198,7 @@ async function openWebsite() {
         <small class="muted">Shown to other people on teams, in set rosters and in libraries. You sign in as
           {{ app.user.email }}.</small>
       </form>
+      <DeleteAccount />
     </div>
     <div class="panel">
       <h2>Settings</h2>
@@ -372,7 +374,8 @@ async function openWebsite() {
         </div>
       </template>
 
-      <p class="muted" style="margin-top: 24px"><small>Redlark {{ app.info?.version }}</small></p>
+      <p class="muted" style="margin-top: 24px"><small>Redlark {{ app.info?.version }}<template v-if="!app.isLocal">
+        · <RouterLink to="/privacy">Privacy policy</RouterLink> · <RouterLink to="/terms">Terms of use</RouterLink></template></small></p>
     </div>
   </div>
 </template>

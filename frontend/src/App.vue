@@ -30,7 +30,9 @@ const error = ref('')
 onMounted(async () => {
   try {
     await app.load()
-    if (app.needsLogin && !accountPage.value) router.replace({ name: 'login', query: { next: route.fullPath } })
+    await router.isReady()
+    if (app.needsLogin && !accountPage.value && !route.meta.public)
+      router.replace({ name: 'login', query: { next: route.fullPath } })
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -101,7 +103,7 @@ async function openUpdate() {
 
 <template>
   <div id="app-root" :class="{ dark: app.dark }">
-    <NavHeader v-if="!accountPage" />
+    <NavHeader v-if="!accountPage && !(route.meta.public && !app.user)" />
     <div v-if="updateUrl" class="update-banner">
       Redlark {{ updateVersion }} is available.
       <a href="#" @click.prevent="openUpdate">Download</a>

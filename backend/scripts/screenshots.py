@@ -215,6 +215,14 @@ FEEDBACK = (
     "backend/redlark/api/feedback.py",
 )
 
+# The Privacy policy and Terms of use pages, as someone sees them before signing in, and the line
+# about them under Create an account.
+LEGAL_PAGES = ("frontend/src/views/LegalView.vue", "frontend/src/lib/legal.ts", "frontend/src/views/LoginView.vue")
+# Settings > Your account: Delete my account, for an owner it's blocked for and for someone it isn't.
+ACCOUNT = ("frontend/src/components/DeleteAccount.vue", "frontend/src/views/SettingsView.vue")
+# Someone with a library of their own, to picture deleting an account that takes a library with it.
+SOLO = ("casey@example.org", "Casey Morgan", "Home group")
+
 # Each group of pictures by name, with the files it shows. "song" is the standard layout and Fit;
 # "fit" is Fit alone, picked only by name, for a change that leaves the standard layout as it was.
 SCREENS: dict[str, tuple[str, ...]] = {
@@ -241,6 +249,8 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "feedback": FEEDBACK,
     "admin": ADMIN_PAGE,
     "login": LOGIN_PAGE,
+    "legal": LEGAL_PAGES,
+    "account": ACCOUNT,
 }
 
 
@@ -313,6 +323,9 @@ def _ok(r: httpx.Response) -> dict:
 
 
 def seed(base: str) -> None:
+    solo = httpx.Client(base_url=base, timeout=30)
+    email, name, library = SOLO
+    _ok(solo.post("/api/auth/signup", json={"email": email, "password": PASSWORD, "name": name, "library_name": library}))
     c = httpx.Client(base_url=base, timeout=30)
     _ok(
         c.post(
@@ -500,13 +513,9 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             page = ctx.new_page()
             if want("login"):
                 account_pages(ctx, page, base, label, mobile, snap)
-            page.goto(f"{base}/login")
-            page.get_by_label("Email").fill(EMAIL)
-            page.get_by_label("Password").fill(PASSWORD)
-            page.keyboard.press("Enter")
-            page.wait_for_url(lambda u: "/login" not in u)
-            # What's new has been opened, so the menu's dot stays out of every other picture.
-            page.evaluate(f"localStorage.setItem('{WHATS_NEW_SEEN}', '999999')")
+            if want("legal"):
+                legal_pages(page, base, label, mobile, snap)
+            sign_in(page, base, EMAIL)
 
             if want("header"):
                 header_menu(page, base, label, mobile, snap)
@@ -576,6 +585,9 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 )
                 capo_field = page.locator(".panel .field").filter(has=page.locator("#capo-chords-setting"))
                 snap(capo_field, f"{label}-settings-capo.png", "Settings > Songs with a capo (desktop)")
+
+            if want("account"):
+                delete_account(browser, page, base, label, mobile, snap)
 
             if want("teams"):
                 page.goto(f"{base}/org")
@@ -682,6 +694,69 @@ def account_pages(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
 
 
 IMPORT_COUNT = 30
+
+
+def sign_in(page, base: str, email: str) -> None:
+    page.goto(f"{base}/login")
+    page.get_by_label("Email").fill(email)
+    page.get_by_label("Password").fill(PASSWORD)
+    page.keyboard.press("Enter")
+    page.wait_for_url(lambda u: "/login" not in u)
+    # What's new has been opened, so the menu's dot stays out of every other picture.
+    page.evaluate(f"localStorage.setItem('{WHATS_NEW_SEEN}', '999999')")
+
+
+def legal_pages(page, base: str, label: str, mobile: bool, snap) -> None:
+    """Create an account's line about the terms, then the Privacy policy and Terms of use, whole on
+    desktop and the top of each on a phone."""
+    page.goto(f"{base}/login")
+    card = page.locator(".login-card")
+    card.get_by_role("button", name="Create an account").click()
+    card.locator(".legal-consent").wait_for()
+    snap(card, f"{label}-signup-terms.png", f"Create an account: signing up agrees to the terms and privacy policy ({label})")
+    size = page.viewport_size
+    for path, name, caption in (
+        ("privacy", "privacy", "Privacy policy"),
+        ("terms", "terms", "Terms of use, with song licensing"),
+    ):
+        page.goto(f"{base}/{path}")
+        page.locator(".legal-page h3").first.wait_for()
+        if not mobile:
+            # The page scrolls inside its panel, so make the window as tall as the text to show all of it.
+            height = page.locator(".legal-page .panel").evaluate("el => el.scrollHeight")
+            page.set_viewport_size({"width": size["width"], "height": min(int(height) + 120, 6000)})
+        snap(page, f"{label}-{name}.png", f"{caption}, before signing in ({label})")
+        page.set_viewport_size(size)
+
+
+def delete_account(browser, page, base: str, label: str, mobile: bool, snap) -> None:
+    """Settings > Delete my account: blocked for the sample owner, and the confirm step for someone with
+    a library of their own (nothing is deleted: the dialog is closed)."""
+    page.goto(f"{base}/settings")
+    panel = page.locator(".account-panel")
+    panel.get_by_role("button", name="Delete my account").wait_for()
+    snap(panel, f"{label}-account-panel.png", f"Settings > Your account, with Delete my account ({label})")
+    panel.get_by_role("button", name="Delete my account").click()
+    dialog = page.locator(".delete-account-dialog")
+    dialog.locator(".delete-blockers").wait_for()
+    snap(page, f"{label}-delete-blocked.png", f"Delete my account, blocked for an organization's only owner ({label})")
+    dialog.get_by_role("button", name="OK").click()
+
+    other = browser.new_context(
+        viewport=page.viewport_size,
+        device_scale_factor=2 if mobile else 1,
+        is_mobile=mobile,
+        has_touch=mobile,
+        color_scheme="light",
+    )
+    solo = other.new_page()
+    sign_in(solo, base, SOLO[0])
+    solo.goto(f"{base}/settings")
+    solo.locator(".account-panel").get_by_role("button", name="Delete my account").click()
+    dialog = solo.locator(".delete-account-dialog")
+    dialog.get_by_label("Your password").wait_for()
+    snap(solo, f"{label}-delete-confirm.png", f"Delete my account: what goes with it, then your password ({label})")
+    other.close()
 
 
 def libraries_page(page, base: str, label: str, mobile: bool, snap) -> None:

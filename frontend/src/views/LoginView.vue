@@ -155,6 +155,11 @@ onMounted(() => {
         <input v-model="libraryName" class="text-input" placeholder="Library name (e.g. your church)" />
       </template>
       <p v-if="error" class="error-text">{{ error }}</p>
+      <p v-if="mode === 'signup'" class="legal-consent">
+        By creating an account, you agree to the <RouterLink to="/terms">Terms of use</RouterLink> and the
+        <RouterLink to="/privacy">Privacy policy</RouterLink>, including that you're responsible for licensing
+        the songs you add.
+      </p>
       <p v-if="notice" class="login-notice">{{ notice }}</p>
       <button class="btn" type="submit" :disabled="busy">
         {{ { login: 'Log in', signup: 'Create account', forgot: 'Send reset link', reset: 'Save new password' }[mode] }}
@@ -167,6 +172,11 @@ onMounted(() => {
       <button v-if="app.info?.allow_signup && (mode === 'login' || mode === 'signup')" type="button" class="link" @click="show(mode === 'signup' ? 'login' : 'signup')">
         {{ mode === 'signup' ? 'I already have an account' : 'Create an account' }}
       </button>
+      <p class="login-legal">
+        <RouterLink to="/privacy">Privacy policy</RouterLink>
+        <span aria-hidden="true">·</span>
+        <RouterLink to="/terms">Terms of use</RouterLink>
+      </p>
     </form>
   </div>
 </template>
@@ -238,5 +248,26 @@ onMounted(() => {
 
 .login-card .link:hover {
   text-decoration: underline;
+}
+
+.legal-consent {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.login-legal {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.legal-consent a,
+.login-legal a {
+  color: var(--accent-text);
 }
 </style>

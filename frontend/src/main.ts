@@ -17,6 +17,9 @@ const router = createRouter({
     // Opened from links Redlark emails: confirm a new account, or choose a new password.
     { path: '/verify-email', name: 'verify-email', component: () => import('./views/LoginView.vue') },
     { path: '/reset-password', name: 'reset-password', component: () => import('./views/LoginView.vue') },
+    // Open without signing in.
+    { path: '/privacy', name: 'privacy', component: () => import('./views/LegalView.vue'), props: { doc: 'privacy' }, meta: { public: true } },
+    { path: '/terms', name: 'terms', component: () => import('./views/LegalView.vue'), props: { doc: 'terms' }, meta: { public: true } },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
     { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue') },
     { path: '/libraries', name: 'libraries', component: () => import('./views/LibrariesView.vue') },
