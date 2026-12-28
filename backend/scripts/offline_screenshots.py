@@ -147,6 +147,8 @@ def seed(base: str) -> str:
         files={"file": ("Amazing Grace lead sheet.pdf", SHEET_PDF, "application/pdf")},
         data={"label": "Lead sheet"},
     )
+    global SHEET_ACCEPTED
+    SHEET_ACCEPTED = r.status_code < 400
     if r.status_code >= 400:
         print(f"Note: the sample PDF wasn't accepted ({r.status_code}: {r.text}); carrying on without it")
 
@@ -168,6 +170,9 @@ def seed(base: str) -> str:
         _ok(c.post(f"/api/libraries/{lib_id}/sets", json={"name": name, "items": set_items}))
     return upcoming
 
+
+# The sample PDF was taken by the server (it can refuse attachments), so it must reach the folder too.
+SHEET_ACCEPTED = False
 
 # A folder inside the browser's private file system stands in for the one a user would pick, since
 # a test can't answer the folder picker. The app and its service worker use it just the same.
@@ -315,8 +320,8 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
         ):
             if needed not in paths:
                 raise SystemExit(f"{needed} isn't in the storage folder")
-        if not any(p.startswith("Grace Church/Attachments/Amazing Grace/") for p in paths):
-            print("Note: the sample PDF isn't in the storage folder (it may not have been accepted)")
+        if SHEET_ACCEPTED and not any(p.startswith("Grace Church/Attachments/Amazing Grace/") for p in paths):
+            raise SystemExit("The sample PDF isn't in the storage folder's Attachments")
         left = fd.evaluate(BROWSER_COPIES)
         if left:
             raise SystemExit(f"The browser still keeps songs or files of its own: {left}")

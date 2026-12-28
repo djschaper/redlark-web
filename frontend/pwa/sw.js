@@ -147,12 +147,21 @@ async function songFile(request) {
   const folder = await storageFolder()
   let saved = folder ? await folderRead(folder, request.url) : undefined
   const blocked = saved === FOLDER_BLOCKED
-  if (!saved || blocked) saved = await cache.match(request.url)
+  if (folder && (!saved || blocked)) {
+    // Not in the storage folder (yet): the server, so the page can save it there, else any older copy.
+    try {
+      return await fetch(request)
+    } catch {
+      saved = await cache.match(request.url)
+      if (!saved) return offlineAnswer(blocked ? FOLDER_BLOCKED : '')
+    }
+  }
+  if (!saved) saved = await cache.match(request.url)
   if (!saved) {
     try {
       return await fetch(request)
     } catch {
-      return offlineAnswer(blocked ? FOLDER_BLOCKED : '')
+      return offlineAnswer()
     }
   }
   const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') || '')
