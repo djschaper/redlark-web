@@ -146,11 +146,13 @@ SEARCH = (
     "frontend/src/lib/search.ts",
     "frontend/src/lib/tags.ts",
 )
-# Libraries page, with Import / Export at the bottom; also pictures a big import, to show its list scrolling.
+# Libraries page, with This device (where files are kept) and Import / Export at the bottom; also
+# pictures a big import, to show its list scrolling, and This device with a storage folder picked.
 LIBRARIES_PAGE = (
     "frontend/src/views/LibrariesView.vue",
     "frontend/src/components/ImportExport.vue",
     "frontend/src/components/LibrarySelect.vue",
+    "frontend/src/components/StorageFolder.vue",
 )
 # A set with songs from more than one library ("All libraries"), before and after saving it.
 MIXED_SET = (
@@ -532,6 +534,40 @@ def libraries_page(page, base: str, label: str, mobile: bool, snap) -> None:
         f"{label}-import-preview.png",
         f"Importing {IMPORT_COUNT} files: the list scrolls in its box, with Import right below it ({label})",
     )
+    storage_folder(page, label, snap)
+
+
+# A folder inside the browser's private file system stands in for the one a user would pick, since
+# a test can't answer the folder picker. The app writes into it just the same.
+FAKE_FOLDER_PICKER = """() => {
+    window.showDirectoryPicker = async () =>
+        (await navigator.storage.getDirectory()).getDirectoryHandle('Redlark songs', { create: true })
+}"""
+
+
+def storage_folder(page, label: str, snap) -> None:
+    """This device: where files are kept, before and after picking a storage folder."""
+    page.locator(".import-actions button", has_text="Cancel").click()
+    box = page.locator(".storage-folder")
+    if not box.get_by_role("button", name="Choose a folder").count():
+        print(f"Note: no Choose a folder button in this browser ({label}); skipping the storage folder pictures")
+        return
+    heading = page.get_by_role("heading", name="This device", exact=True)
+    heading.evaluate("el => el.scrollIntoView({ block: 'start' })")
+    snap(
+        page, f"{label}-storage-browser.png", f"This device: files kept in the browser, with Choose a folder ({label})"
+    )
+    page.evaluate(FAKE_FOLDER_PICKER)
+    box.get_by_role("button", name="Choose a folder").click()
+    box.get_by_text("Each library has its own folder here").wait_for()
+    page.get_by_text("Last saved").wait_for()
+    page.wait_for_function("() => !document.querySelector('.mini-loader')")
+    heading.evaluate("el => el.scrollIntoView({ block: 'start' })")
+    snap(page, f"{label}-storage-folder.png", f"This device: files kept in the folder Redlark songs ({label})")
+    # Back to the browser's storage, for the pictures that follow.
+    page.once("dialog", lambda d: d.accept())
+    box.get_by_role("button", name="Use browser storage").click()
+    box.get_by_role("button", name="Choose a folder").wait_for()
 
 
 def header_menu(page, base: str, label: str, mobile: bool, snap) -> None:

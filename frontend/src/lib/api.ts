@@ -236,6 +236,10 @@ export const api = {
     return request<ImportPreview | ImportResult>('POST', `${lib(libId)}/import`, form)
   },
 
+  /** Edits made to the storage folder's song and set files, saved as if made in the app. */
+  folderChanges: (libId: string, changes: FolderChangesIn) =>
+    request<FolderChangesOut>('POST', `${lib(libId)}/folder/changes`, changes),
+
   convert: (text: string, to: 'opensong' | 'chordpro') =>
     request<{ text: string }>('POST', '/api/convert', { text, to }).then((r) => r.text),
 
@@ -257,6 +261,19 @@ export const api = {
   syncPreview: (libId: string) => request<SyncPreview>('POST', `/api/sync/${enc(libId)}/preview`),
   syncApply: (libId: string, resolutions: Record<string, string>, direction = 'both') =>
     request<Record<string, number>>('POST', `/api/sync/${enc(libId)}/apply`, { resolutions, direction }),
+}
+
+export interface FolderChangesIn {
+  songs: { file: string; text: string; id?: string }[]
+  sets: { file: string; text: string; id?: string }[]
+  delete_songs: string[]
+  delete_sets: string[]
+}
+
+export interface FolderChangesOut {
+  saved: { file: string; kind: 'song' | 'set'; id: string }[]
+  deleted: number
+  errors: { file: string; error: string }[]
 }
 
 export interface ImportPreview {

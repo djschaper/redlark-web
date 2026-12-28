@@ -9,8 +9,11 @@
  *   ahead of time (src/stores/offline.ts); anything else opened while online is saved as it's read.
  * - Song files (sheet music PDFs, recordings) are read from the device when saved there.
  * - Changes (POST, PUT, PATCH, DELETE) always go to the server.
+ * - With a storage folder picked (src/lib/folder.ts), songs, sets and song files are read from that
+ *   folder instead, and nothing but the account and the list of libraries is kept in the browser.
  *
- * Cache names are shared with src/lib/offline.ts: keep them in step.
+ * Cache names are shared with src/lib/offline.ts, and the folder's names and index with
+ * src/lib/folder.ts: keep them in step.
  */
 
 const BUILD = __REDLARK_BUILD__
@@ -33,6 +36,15 @@ const API_READS = [
   /^\/api\/libraries\/[^/]+\/sets\/[^/]+$/,
 ]
 const FILE_CONTENT = /^\/api\/libraries\/[^/]+\/attachments\/[^/]+\/content$/
+// Reads that stay in the browser even with a storage folder, so the app opens and can ask for the folder.
+const BROWSER_READS = [/^\/api\/info$/, /^\/api\/libraries$/]
+
+const FOLDER_DB = 'redlark'
+const FOLDER_STORE = 'settings'
+const FOLDER_KEY = 'storage-folder'
+const FOLDER_INDEX = ['.redlark', 'index.json']
+// Answers from folderRead when the folder is picked but Redlark may not open it until the user says so.
+const FOLDER_BLOCKED = 'blocked'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -94,10 +106,20 @@ async function appFile(request) {
 /** Song and set reads: the server first, the device's copy when the server can't be reached. */
 async function apiRead(event, request) {
   const cache = await caches.open(API_CACHE)
+  const pathname = new URL(request.url).pathname
+  const folder = BROWSER_READS.some((re) => re.test(pathname)) ? null : await storageFolder()
+  // With a storage folder, the page saves songs and sets there (src/stores/offline.ts), not here.
   const network = fetch(request).then(async (res) => {
-    if (res.ok) await cache.put(request, res.clone())
+    if (res.ok && !folder) await cache.put(request, res.clone())
     return res
   })
+  const deviceCopy = async () => {
+    if (folder) {
+      const saved = await folderRead(folder, request.url)
+      if (saved) return saved
+    }
+    return cache.match(request, { ignoreVary: true })
+  }
   // A late answer still updates the saved copy after the page has been given it.
   event.waitUntil(network.catch(() => undefined))
 
@@ -107,11 +129,12 @@ async function apiRead(event, request) {
     const res = await Promise.race([network, timeout])
     if (res !== 'timeout' && res.status < 502) return res
     // Timed out, or the server is down behind its proxy (502-504): use the saved copy if there is one.
-    const saved = await cache.match(request, { ignoreVary: true })
-    if (saved) return fromDevice(saved)
+    const saved = await deviceCopy()
+    if (saved && saved !== FOLDER_BLOCKED) return fromDevice(saved)
     return res === 'timeout' ? await network : res
   } catch {
-    const saved = await cache.match(request, { ignoreVary: true })
+    const saved = await deviceCopy()
+    if (saved === FOLDER_BLOCKED) return offlineAnswer(FOLDER_BLOCKED)
     return saved ? fromDevice(saved) : offlineAnswer()
   } finally {
     clearTimeout(timer)
@@ -121,7 +144,19 @@ async function apiRead(event, request) {
 /** Sheet music and recordings saved on the device, with byte ranges for the audio player. */
 async function songFile(request) {
   const cache = await caches.open(FILES_CACHE)
-  const saved = await cache.match(request.url)
+  const folder = await storageFolder()
+  let saved = folder ? await folderRead(folder, request.url) : undefined
+  const blocked = saved === FOLDER_BLOCKED
+  if (folder && (!saved || blocked)) {
+    // Not in the storage folder (yet): the server, so the page can save it there, else any older copy.
+    try {
+      return await fetch(request)
+    } catch {
+      saved = await cache.match(request.url)
+      if (!saved) return offlineAnswer(blocked ? FOLDER_BLOCKED : '')
+    }
+  }
+  if (!saved) saved = await cache.match(request.url)
   if (!saved) {
     try {
       return await fetch(request)
@@ -154,8 +189,72 @@ function fromDevice(saved) {
   return new Response(saved.body, { status: saved.status, statusText: saved.statusText, headers })
 }
 
-function offlineAnswer() {
-  return new Response(JSON.stringify({ detail: "You're offline, and this isn't saved on this device yet." }), {
+// ---------------------------------------------------------------- the storage folder
+
+/** The folder the user picked for Redlark's files (kept by the page in IndexedDB), or null. */
+async function storageFolder() {
+  try {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open(FOLDER_DB, 1)
+      req.onupgradeneeded = () => req.result.createObjectStore(FOLDER_STORE)
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+    try {
+      const choice = await new Promise((resolve, reject) => {
+        const req = db.transaction(FOLDER_STORE, 'readonly').objectStore(FOLDER_STORE).get(FOLDER_KEY)
+        req.onsuccess = () => resolve(req.result)
+        req.onerror = () => reject(req.error)
+      })
+      return choice?.handle || null
+    } finally {
+      db.close()
+    }
+  } catch {
+    return null
+  }
+}
+
+let folderIndex = null // { stamp, answers } read from .redlark/index.json
+
+async function folderFile(dir, path) {
+  const names = path.split('/').filter(Boolean)
+  for (const name of names.slice(0, -1)) dir = await dir.getDirectoryHandle(name)
+  return (await dir.getFileHandle(names[names.length - 1])).getFile()
+}
+
+/**
+ * A saved answer or song file from the storage folder: a Response, FOLDER_BLOCKED when the browser
+ * hasn't been given the OK to open the folder since the app was last closed, or undefined.
+ */
+async function folderRead(handle, href) {
+  try {
+    // Not every browser offers this in a service worker; reading then tells instead (NotAllowedError).
+    if (handle.queryPermission && (await handle.queryPermission({ mode: 'read' })) !== 'granted') return FOLDER_BLOCKED
+  } catch {
+    /* read and see */
+  }
+  try {
+    const indexFile = await folderFile(handle, FOLDER_INDEX.join('/'))
+    if (!folderIndex || folderIndex.stamp !== indexFile.lastModified) {
+      folderIndex = { stamp: indexFile.lastModified, answers: JSON.parse(await indexFile.text()).answers || {} }
+    }
+    const url = new URL(href)
+    const entry = folderIndex.answers[url.pathname + url.search]
+    if (!entry) return undefined
+    const file = await folderFile(handle, entry.path)
+    return new Response(file, { headers: { 'content-type': entry.type || file.type || 'application/octet-stream' } })
+  } catch (e) {
+    return e && e.name === 'NotAllowedError' ? FOLDER_BLOCKED : undefined
+  }
+}
+
+function offlineAnswer(why = '') {
+  const detail =
+    why === FOLDER_BLOCKED
+      ? 'Redlark needs your OK to open the folder where it keeps your songs. Open Libraries and press Allow.'
+      : "You're offline, and this isn't saved on this device yet."
+  return new Response(JSON.stringify({ detail }), {
     status: 503,
     headers: { 'content-type': 'application/json', [FROM_DEVICE]: '1' },
   })

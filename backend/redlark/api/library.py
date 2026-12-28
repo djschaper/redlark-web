@@ -22,11 +22,14 @@ from ..db.models import User
 from ..exchange import (
     ExportFile,
     ExportItem,
+    FolderChange,
     analyse,
+    apply_folder_changes,
     apply_import,
     export_library,
     export_set,
     export_songs,
+    folder_layout,
     read_upload,
 )
 from ..render.payload import song_payload
@@ -278,6 +281,46 @@ def offline_bundle(
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     return Response(body, media_type="application/json", headers=headers)
+
+
+@router.get("/folder")
+def folder_bundle(request: Request, access: LibraryAccess = Depends(library_access)):
+    """The library as OpenSong files, for the installed app's storage folder (a folder the user picked).
+
+    Every song and set file's text, and where each sheet music PDF and recording goes. The ETag
+    lets the app skip the download (304) when nothing has changed since it last wrote the folder.
+    """
+    body = json.dumps(folder_layout(access.store), separators=(",", ":")).encode()
+    etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/json", headers=headers)
+
+
+class FolderFileIn(BaseModel):
+    file: str = Field(max_length=500)
+    text: str = Field(max_length=2_000_000)
+    id: str | None = None
+
+
+class FolderChangesIn(BaseModel):
+    songs: list[FolderFileIn] = []
+    sets: list[FolderFileIn] = []
+    delete_songs: list[str] = []
+    delete_sets: list[str] = []
+
+
+@router.post("/folder/changes")
+def folder_changes(data: FolderChangesIn, access: LibraryAccess = Depends(editable_library)):
+    """Edits made to the storage folder's files, saved as if they were made in the app."""
+    return apply_folder_changes(
+        access.store,
+        [FolderChange(f.file, f.text, f.id) for f in data.songs],
+        [FolderChange(f.file, f.text, f.id) for f in data.sets],
+        data.delete_songs,
+        data.delete_sets,
+    )
 
 
 @router.post("/sets", status_code=201)

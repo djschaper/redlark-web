@@ -1,6 +1,8 @@
 // Offline use of the hosted app: the service worker (pwa/sw.js) and what the page saves on the device.
 // Cache names are shared with pwa/sw.js: keep them in step.
 
+import type { DeviceStore } from './folder'
+
 export const API_CACHE = 'redlark-api-v1'
 export const FILES_CACHE = 'redlark-files-v1'
 /** Header the service worker adds to answers that came from the device instead of the server. */
@@ -30,7 +32,7 @@ export async function clearOfflineData(): Promise<void> {
 }
 
 /** Fetch a read from the server and keep the answer on the device. Returns the parsed JSON. */
-export async function saveRead<T>(cache: Cache, url: string): Promise<T> {
+export async function saveRead<T>(cache: DeviceStore, url: string): Promise<T> {
   const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' })
   if (!res.ok) throw new Error(`${url}: ${res.status}`)
   // The service worker answered from the device: the server can't be reached, so nothing is newer.
@@ -40,18 +42,36 @@ export async function saveRead<T>(cache: Cache, url: string): Promise<T> {
 }
 
 /** Keep a song file (PDF or recording) on the device unless it's already there. */
-export async function saveFile(cache: Cache, url: string): Promise<void> {
+export async function saveFile(cache: DeviceStore, url: string): Promise<void> {
   if (await cache.match(url)) return
   const res = await fetch(url, { credentials: 'same-origin' })
   if (!res.ok || res.headers.get(FROM_DEVICE_HEADER)) throw new Error(`${url}: ${res.status}`)
   await cache.put(url, res)
 }
 
-/** Drop saved files that are no longer wanted (recordings turned off, songs no longer in a saved set). */
-export async function pruneFiles(cache: Cache, keep: Set<string>): Promise<void> {
+/** A song file's address (sheet music or a recording). */
+export const FILE_CONTENT = /^\/api\/libraries\/[^/]+\/attachments\/[^/]+\/content$/
+
+/** Drop saved song files that are no longer wanted (recordings turned off, songs deleted). */
+export async function pruneFiles(cache: DeviceStore, keep: Set<string>): Promise<void> {
   for (const req of await cache.keys()) {
     const path = new URL(req.url).pathname
-    if (!keep.has(path)) await cache.delete(req)
+    // The storage folder keeps songs and sets in the same place: only song files are pruned here.
+    if (FILE_CONTENT.test(path) && !keep.has(path)) await cache.delete(req)
+  }
+}
+
+/**
+ * Remove the songs, sets and files the browser saved itself, keeping only the account and library
+ * lists, once they're kept in the storage folder instead.
+ */
+export async function clearBrowserCopies(): Promise<void> {
+  if (typeof caches === 'undefined') return
+  await caches.delete(FILES_CACHE)
+  const reads = await caches.open(API_CACHE)
+  for (const req of await reads.keys()) {
+    const path = new URL(req.url).pathname
+    if (path !== '/api/info' && path !== '/api/libraries') await reads.delete(req)
   }
 }
 

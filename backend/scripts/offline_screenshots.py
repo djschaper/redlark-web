@@ -3,7 +3,9 @@
 Starts the hosted app (server mode, a throwaway SQLite database) with sample songs and sets,
 signs in on a phone and a computer so the app saves the whole library (every song and set) on
 the device, then stops the server and captures the sets and songs as they open with no connection
-(including a song that's in no set). Uses
+(including a song that's in no set). A third
+browser keeps its files in a storage folder (a folder in the browser's private file system stands in
+for one the user picks), and its set and song must open from that folder offline. Uses
 Playwright's Chromium; the frontend must be built first (``npm run build`` in frontend/).
 
     uv run playwright install chromium
@@ -15,6 +17,7 @@ Exits with an error if the app doesn't open offline, so the check also tests the
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -145,6 +148,8 @@ def seed(base: str) -> str:
         files={"file": ("Amazing Grace lead sheet.pdf", SHEET_PDF, "application/pdf")},
         data={"label": "Lead sheet"},
     )
+    global SHEET_ACCEPTED
+    SHEET_ACCEPTED = r.status_code < 400
     if r.status_code >= 400:
         print(f"Note: the sample PDF wasn't accepted ({r.status_code}: {r.text}); carrying on without it")
 
@@ -165,6 +170,63 @@ def seed(base: str) -> str:
     for name, set_items in sets.items():
         _ok(c.post(f"/api/libraries/{lib_id}/sets", json={"name": name, "items": set_items}))
     return upcoming
+
+
+# The sample PDF was taken by the server (it can refuse attachments), so it must reach the folder too.
+SHEET_ACCEPTED = False
+
+# A folder inside the browser's private file system stands in for the one a user would pick, since
+# a test can't answer the folder picker. The app and its service worker use it just the same.
+FAKE_FOLDER_PICKER = """() => {
+    window.showDirectoryPicker = async () =>
+        (await navigator.storage.getDirectory()).getDirectoryHandle('Redlark songs', { create: true })
+}"""
+LIST_FOLDER = """async () => {
+    const out = []
+    const walk = async (dir, prefix) => {
+        for await (const [name, h] of dir.entries()) {
+            if (h.kind === 'directory') await walk(h, prefix + name + '/')
+            else out.push(prefix + name)
+        }
+    }
+    await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('Redlark songs'), '')
+    return out.sort()
+}"""
+# Songs, sets and files the browser still keeps itself (only the account and library list should be left).
+BROWSER_COPIES = """async () => {
+    const left = []
+    for (const name of await caches.keys()) {
+        if (name.startsWith('redlark-shell-')) continue
+        for (const req of await (await caches.open(name)).keys()) {
+            const path = new URL(req.url).pathname
+            if (path !== '/api/info' && path !== '/api/libraries') left.push(path)
+        }
+    }
+    return left
+}"""
+
+
+WRITE_FOLDER_FILE = """async ([path, text]) => {
+    const names = path.split('/')
+    let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Redlark songs')
+    for (const n of names.slice(0, -1)) dir = await dir.getDirectoryHandle(n, { create: true })
+    const w = await (await dir.getFileHandle(names.at(-1), { create: true })).createWritable()
+    await w.write(text)
+    await w.close()
+}"""
+READ_FOLDER_FILE = """async (path) => {
+    const names = path.split('/')
+    let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Redlark songs')
+    for (const n of names.slice(0, -1)) dir = await dir.getDirectoryHandle(n)
+    return (await (await dir.getFileHandle(names.at(-1))).getFile()).text()
+}"""
+REMOVE_FOLDER_FILE = """async (path) => {
+    const names = path.split('/')
+    let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Redlark songs')
+    for (const n of names.slice(0, -1)) dir = await dir.getDirectoryHandle(n)
+    await dir.removeEntry(names.at(-1))
+}"""
+NEW_CHORDPRO = "{title: Crown Him with Many Crowns}\n[D]Crown Him with [G]many [D]crowns\n"
 
 
 def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str, str]]:
@@ -219,6 +281,49 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
         page.locator("#set-song-list li.song .song-title-container").first.click()
         page.locator("#preview").get_by_text("Amazing Grace").first.wait_for(timeout=15_000)
 
+    def folder_changes(page) -> None:
+        """Edits made in the storage folder go into Redlark: an edited song, a new ChordPro file, and a
+        deleted song, which waits for the user's answer (checked through the server's answers)."""
+        song = "Grace Church/Songs/Come Thou Fount"
+        text = page.evaluate(READ_FOLDER_FILE, song)
+        page.evaluate(
+            WRITE_FOLDER_FILE, [song, text.replace("every blessing", "every blessing (edited in the folder)")]
+        )
+        page.evaluate(WRITE_FOLDER_FILE, ["Grace Church/Songs/crown him.cho", NEW_CHORDPRO])
+        page.evaluate(REMOVE_FOLDER_FILE, "Grace Church/Songs/Be Thou My Vision")
+        page.goto(f"{base}/libraries")
+        box = page.locator(".storage-folder")
+        box.get_by_text("Each library has its own folder here").wait_for()
+        page.wait_for_function("() => !document.querySelector('.mini-loader')")
+        page.get_by_role("button", name="Save now").click()
+        box.locator(".folder-questions li", has_text="Be Thou My Vision").wait_for()
+        page.wait_for_function("() => !document.querySelector('.mini-loader')")
+        lib = page.request.get(f"{base}/api/libraries").json()[0]["id"]
+        songs = {s["title"]: s["id"] for s in page.request.get(f"{base}/api/libraries/{lib}/songs").json()}
+        if "Crown Him with Many Crowns" not in songs:
+            raise SystemExit(f"The new ChordPro file wasn't brought in: {sorted(songs)}")
+        if "Be Thou My Vision" not in songs:
+            raise SystemExit("A song deleted from the folder was deleted from Redlark without asking")
+        fount = page.request.get(f"{base}/api/libraries/{lib}/songs/{songs['Come Thou Fount']}").json()
+        if "edited in the folder" not in json.dumps(fount):
+            raise SystemExit("The song edited in the folder wasn't changed in Redlark")
+        paths = page.evaluate(LIST_FOLDER)
+        if "Grace Church/Songs/Crown Him with Many Crowns" not in paths or "Grace Church/Songs/crown him.cho" in paths:
+            raise SystemExit(f"The ChordPro file wasn't replaced by Redlark's own file: {paths}")
+        page.get_by_role("heading", name="This device", exact=True).evaluate(
+            "el => el.scrollIntoView({ block: 'start' })"
+        )
+        snap(
+            page,
+            "offline-folder-changes.png",
+            "Edits in the folder went into Redlark; a song deleted from the folder waits for an answer",
+        )
+        box.get_by_role("button", name="Put it back").click()
+        page.wait_for_function("() => !document.querySelector('.folder-questions')")
+        page.wait_for_function("() => !document.querySelector('.mini-loader')")
+        if "Grace Church/Songs/Be Thou My Vision" not in page.evaluate(LIST_FOLDER):
+            raise SystemExit("Put it back didn't write the song into the folder again")
+
     with sync_playwright() as p:
         browser = p.chromium.launch()
         phone = browser.new_context(
@@ -256,6 +361,52 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
             full=True,
         )
 
+        # A storage folder: songs, sets and files saved as files in a folder, and nothing of the library
+        # left in the browser's own storage.
+        folder_ctx = browser.new_context(viewport={"width": 1366, "height": 860}, color_scheme="light")
+        fd = folder_ctx.new_page()
+        sign_in_and_save(fd)
+        fd.goto(f"{base}/libraries")
+        box = fd.locator(".storage-folder")
+        box.get_by_role("button", name="Choose a folder").wait_for()
+        fd.evaluate(FAKE_FOLDER_PICKER)
+        box.get_by_role("button", name="Choose a folder").click()
+        box.get_by_text("Each library has its own folder here").wait_for()
+        wait_until(
+            fd,
+            "() => localStorage.getItem('redlark.offline.target') === '\"folder\"' && !document.querySelector('.mini-loader')",
+            "the songs and sets to be saved into the storage folder",
+        )
+        paths = fd.evaluate(LIST_FOLDER)
+        print("Storage folder:\n  " + "\n  ".join(paths))
+        for needed in (
+            "Grace Church/Songs/Amazing Grace",
+            "Grace Church/Songs/Fairest Lord Jesus",
+            f"Grace Church/Sets/{upcoming}",
+            ".redlark/index.json",
+        ):
+            if needed not in paths:
+                raise SystemExit(f"{needed} isn't in the storage folder")
+        if SHEET_ACCEPTED and not any(p.startswith("Grace Church/Attachments/Amazing Grace/") for p in paths):
+            raise SystemExit("The sample PDF isn't in the storage folder's Attachments")
+        left = fd.evaluate(BROWSER_COPIES)
+        if left:
+            raise SystemExit(f"The browser still keeps songs or files of its own: {left}")
+        fd.get_by_role("heading", name="This device", exact=True).evaluate(
+            "el => el.scrollIntoView({ block: 'start' })"
+        )
+        snap(
+            fd, "offline-folder-libraries.png", "Libraries page: files kept in a folder the user picked (Redlark songs)"
+        )
+        shown = [p for p in paths if not p.startswith(".redlark/")]
+        fd.set_content(
+            "<body style='font: 15px system-ui; padding: 24px'><h3>What the folder Redlark songs holds</h3><pre>"
+            + "\n".join(shown).replace("&", "&amp;").replace("<", "&lt;")
+            + "</pre><p>Plus .redlark/, what the app reads with no signal.</p></body>"
+        )
+        snap(fd, "offline-folder-files.png", "The storage folder's files: OpenSong songs and sets, and sheet music")
+        folder_changes(fd)
+
         # Offline: the server is gone, and the phone has no signal either.
         stop_server()
         phone.set_offline(True)
@@ -273,8 +424,13 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
             "Computer offline: a song that's in no set opens too (every song is saved)",
         )
 
+        # The storage folder's set and song, read from the folder with the server gone.
+        open_set_and_song(fd, mobile=False)
+        snap(fd, "offline-folder-song.png", "Server unreachable: the set and song open from the storage folder")
+
         phone.close()
         desktop.close()
+        folder_ctx.close()
         browser.close()
     return shots
 
