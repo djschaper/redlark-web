@@ -96,7 +96,8 @@ Stop the local Redlark server and ngrok first, so the file isn't changing.
 Open `https://52-10-20-30.sslip.io` (your address) on your phone, log in, and try a PDF export.
 
 Starting fresh instead: skip steps 1 to 4, run `docker compose up -d`, then
-`docker compose exec app uv run --no-sync redlark create-user you@example.org --library "Church name"`.
+`docker compose exec app uv run --no-sync redlark create-user you@example.org --library "Church name" --admin`.
+After that, a site admin can make other accounts from the Admin page in the menu.
 
 ## 5. Nightly backups to S3
 

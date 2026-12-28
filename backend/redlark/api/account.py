@@ -87,6 +87,8 @@ def login(data: LoginIn, response: Response, ctx: AppContext = Depends(get_ctx))
         user = authenticate(db, data.email, data.password)
         if user is None:
             raise HTTPException(401, "Incorrect email or password")
+        if user.disabled_at is not None:
+            raise HTTPException(403, "This account is turned off. Ask your Redlark admin to turn it back on.")
         sess = start_session(db, user, ctx.settings.session_days)
         _set_cookie(response, ctx, sess.token)
         # The token is also returned so the desktop app can sync with this account.

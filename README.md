@@ -92,7 +92,9 @@ redlark desktop      # desktop window
 redlark export LIBRARY OUT -f opensong|chordpro|pdf|html [--song NAME]... [--set NAME] [--lyrics] [--combine]
 redlark import LIBRARY FILES... [--overwrite]
 redlark migrate      # Postgres schema (Alembic)
-redlark create-user EMAIL --library "Church name" [--admin]
+redlark create-user EMAIL --library "Church name" [--org "Org name"] [--admin]
+redlark set-admin EMAIL [--remove]   # site admin: sees every library and the Admin page
+redlark delete-user EMAIL [--yes]   # also deletes organizations it's the only member of
 redlark upload-library OPENSONG_FOLDER LIBRARY_ID   # bulk copy into a hosted library
 ```
 
@@ -148,9 +150,13 @@ AWS** GitHub workflow builds, pushes and redeploys (see the comments in
 `.github/workflows/deploy.yml` for the required settings). Then create the first account:
 
 ```bash
-redlark create-user you@example.org --library "Church name"
+redlark create-user you@example.org --library "Church name" --admin
 redlark upload-library "D:/path/to/OpenSong" <library id>
 ```
+
+A site admin (`--admin`) gets an **Admin** page in the menu. It lists every account and
+organization, and makes accounts with their own organization and first library, adds accounts to
+organizations, sets passwords, and turns accounts off or deletes them.
 
 ## Desktop releases
 

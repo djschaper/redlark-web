@@ -34,6 +34,8 @@ from pathlib import Path
 import httpx
 
 EMAIL = "alex@example.org"
+# A site admin, made with `redlark create-user --admin` the way a real server gets its first one.
+ADMIN_EMAIL = "sky@example.org"
 PASSWORD = "sample-password"
 SET_NAME = "2027-01-03"
 
@@ -175,6 +177,8 @@ REPORTS_PAGE = (
     "backend/redlark/core/usage_report.py",
     "backend/redlark/api/reports.py",
 )
+# The Admin page (site admins only): accounts and organizations, and the new account form.
+ADMIN_PAGE = ("frontend/src/views/AdminView.vue", "backend/redlark/api/admin.py", "backend/redlark/admin.py")
 # The set being built but not saved, kept on the device through a refresh.
 UNSAVED_SET = ("frontend/src/lib/unsavedSet.ts", "frontend/src/stores/set.ts")
 # The saved set last open, opened again after a refresh.
@@ -233,6 +237,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "reports": REPORTS_PAGE,
     "whatsnew": WHATS_NEW,
     "feedback": FEEDBACK,
+    "admin": ADMIN_PAGE,
 }
 
 
@@ -397,6 +402,66 @@ def make_admin(db_path: Path, email: str) -> None:
         conn.execute("UPDATE users SET is_admin = 1 WHERE email = ?", (email,))
 
 
+def seed_admin(base: str, workdir: Path) -> None:
+    """A site admin, a second organization made from the Admin page, and an account turned off."""
+    env = {**os.environ, "REDLARK_DATABASE_URL": f"sqlite:///{workdir / 'screens.db'}"}
+    subprocess.run(
+        [sys.executable, "-m", "redlark.cli", "create-user", ADMIN_EMAIL, "--password", PASSWORD, "--name", "Sky Admin"]
+        + ["--admin"],
+        env=env,
+        cwd=Path(__file__).resolve().parents[1],
+        check=True,
+        capture_output=True,
+    )
+    c = httpx.Client(base_url=base, timeout=30)
+    _ok(c.post("/api/auth/login", json={"email": ADMIN_EMAIL, "password": PASSWORD}))
+    _ok(
+        c.post(
+            "/api/admin/users",
+            json={
+                "email": "pat@example.org",
+                "name": "Pat Morgan",
+                "password": PASSWORD,
+                "org_name": "Hope Fellowship",
+                "library_name": "Hope songs",
+            },
+        )
+    )
+    riley = next(u for u in _ok(c.get("/api/admin/users")) if u["email"] == "riley@example.org")
+    _ok(c.patch(f"/api/admin/users/{riley['id']}", json={"disabled": True}))
+
+
+def admin_page(ctx, base: str, label: str, mobile: bool, snap) -> None:
+    """The Admin page, signed in as a site admin, and the new account form (desktop)."""
+    page = ctx.new_page()
+    size = page.viewport_size
+    page.set_viewport_size({"width": size["width"], "height": 2200 if mobile else 1500})
+    page.goto(f"{base}/login")
+    page.get_by_label("Email").fill(ADMIN_EMAIL)
+    page.get_by_label("Password").fill(PASSWORD)
+    page.keyboard.press("Enter")
+    page.wait_for_url(lambda u: "/login" not in u)
+    page.goto(f"{base}/admin")
+    page.locator(".admin-orgs li", has_text="Hope Fellowship").wait_for()
+    snap(page, f"{label}-admin.png", f"Admin page: every account and organization ({label})")
+    page.locator("#admin-new-account").click()
+    page.locator("#admin-email").fill("jamie@example.org")
+    page.locator("#admin-name").fill("Jamie Ortiz")
+    page.locator("#admin-password").fill("welcome-2027")
+    page.locator("#admin-org-name").fill("Riverside Church")
+    snap(page.locator(".admin-form"), f"{label}-admin-new-account.png", f"Admin page: a new account ({label})")
+    if mobile:
+        page.set_viewport_size(size)
+        page.goto(f"{base}/")
+        page.locator("#profile-icon").tap()
+        page.wait_for_timeout(300)
+        if not page.locator("#profile.open").count():
+            page.locator("#profile-icon").dispatch_event("mouseenter")
+        page.locator("#admin-button").wait_for()
+        snap(page, f"{label}-admin-menu.png", "Admin in the top bar's menu, for site admins only (phone)")
+    ctx.close()
+
+
 def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
     from playwright.sync_api import Locator, sync_playwright
 
@@ -421,13 +486,14 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             ("desktop", {"width": 1366, "height": 860}, False),
             ("phone", {"width": 390, "height": 844}, True),
         ):
-            ctx = browser.new_context(
+            ctx_opts = dict(
                 viewport=viewport,
                 device_scale_factor=2 if mobile else 1,
                 is_mobile=mobile,
                 has_touch=mobile,
                 color_scheme="light",
             )
+            ctx = browser.new_context(**ctx_opts)
             page = ctx.new_page()
             page.goto(f"{base}/login")
             page.get_by_label("Email").fill(EMAIL)
@@ -529,6 +595,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 whats_new(page, base, label, mobile, snap)
             if want("feedback"):
                 feedback(page, base, label, mobile, snap)
+            if want("admin"):
+                admin_page(browser.new_context(**ctx_opts), base, label, mobile, snap)
 
             if not want("reports"):
                 ctx.close()
@@ -1384,6 +1452,8 @@ def main() -> None:
             want = screen_filter(changed, named)
             if want("feedback"):
                 make_admin(Path(tmp) / "screens.db", EMAIL)
+            if want("admin"):
+                seed_admin(base, Path(tmp))
             if opts.seed_only:
                 print(f"Seeded {base}")
                 return

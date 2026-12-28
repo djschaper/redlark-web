@@ -257,23 +257,82 @@ def create_user_cmd(
     email: str,
     password: str = typer.Option(..., prompt=True, hide_input=True, confirmation_prompt=True),
     name: str = typer.Option("", help="Display name."),
-    admin: bool = typer.Option(False, help="Site admin (can see every library)."),
-    library: str = typer.Option("", help="Create a library with this name owned by the user."),
+    admin: bool = typer.Option(False, help="Site admin (can see every library and use the Admin page)."),
+    library: str = typer.Option("", help="Create a library with this name owned by the user, in a new organization."),
+    org: str = typer.Option("", help='Name for that new organization (default: "<name>\'s organization").'),
 ) -> None:
-    """Create a user in the hosted database (REDLARK_DATABASE_URL)."""
-    from .auth import create_user
+    """Create a user in the hosted database (REDLARK_DATABASE_URL). The Admin page does the same."""
+    from .admin import AdminError, create_account
     from .config import get_settings
     from .db.session import make_engine, make_sessionmaker
-    from .orgs import create_library, create_org
 
     sessions = make_sessionmaker(make_engine(get_settings().database_url))
     with sessions() as db:
-        user = create_user(db, email, password, name, is_admin=admin)
-        if library:
-            org = create_org(db, f"{user.name}'s organization", user)
-            create_library(db, org.id, library, user)
+        try:
+            create_account(db, email, password, name, org_name=org, library_name=library, is_admin=admin)
+        except AdminError as exc:
+            raise typer.BadParameter(str(exc))
         db.commit()
     typer.echo(f"Created {email}")
+
+
+@app.command("set-admin")
+def set_admin_cmd(
+    email: str,
+    remove: bool = typer.Option(False, "--remove", help="Take site admin away instead."),
+) -> None:
+    """Make an existing account a site admin (it gets the Admin page), or take that away."""
+    from sqlalchemy import select
+
+    from .admin import AdminError, set_admin
+    from .config import get_settings
+    from .db.models import User
+    from .db.session import make_engine, make_sessionmaker
+
+    sessions = make_sessionmaker(make_engine(get_settings().database_url))
+    with sessions() as db:
+        user = db.scalar(select(User).where(User.email == email.strip().lower()))
+        if user is None:
+            raise typer.BadParameter(f"No user with email {email}")
+        try:
+            set_admin(db, user, not remove)
+        except AdminError as exc:
+            raise typer.BadParameter(str(exc))
+        db.commit()
+    typer.echo(f"{email} is {'no longer ' if remove else ''}a site admin")
+
+
+@app.command("delete-user")
+def delete_user_cmd(
+    email: str,
+    yes: bool = typer.Option(False, "--yes", help="Don't ask before deleting."),
+) -> None:
+    """Delete an account for good, with any organization where it's the only member (and its libraries)."""
+    from sqlalchemy import select
+
+    from .accounts import remove_library_files
+    from .admin import AdminError, delete_account, plan_delete
+    from .config import get_settings
+    from .db.models import User
+    from .db.session import make_engine, make_sessionmaker
+
+    settings = get_settings()
+    sessions = make_sessionmaker(make_engine(settings.database_url))
+    with sessions() as db:
+        user = db.scalar(select(User).where(User.email == email.strip().lower()))
+        if user is None:
+            raise typer.BadParameter(f"No user with email {email}")
+        plan = plan_delete(db, user)
+        if plan.delete_orgs and not yes:
+            names = ", ".join(o.name for o in plan.delete_orgs)
+            typer.confirm(f"This also deletes {names} and every library in it. Go ahead?", abort=True)
+        try:
+            plan = delete_account(db, user)
+        except AdminError as exc:
+            raise typer.BadParameter(str(exc))
+        db.commit()
+    remove_library_files(settings.server_attachments_dir(), plan.deleted_library_ids)
+    typer.echo(f"Deleted {email}")
 
 
 @app.command("set-password")
