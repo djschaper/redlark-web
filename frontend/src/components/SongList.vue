@@ -283,17 +283,20 @@ function toEntry(song: Row): SetEntry {
             </div>
             <ScrollTitle v-else class="song-title-container" :text="song.title" @click="open(song)" />
             <span
-              class="recent"
-              v-if="song.recency > 0"
-              :style="{ opacity: song.recency }"
-              :title="`Last set: ${song.last_set}`"
-            ><Icon name="circle" /></span>
-            <span
               v-if="song.libraryName"
               class="song-library"
               :title="libraryTitle(song)"
             >{{ song.libraryName }}</span>
-            <button v-if="canAdd(song)" class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
+            <!-- The row's right end: the recent-set dot, which the + takes the place of on hover. -->
+            <span v-if="song.recency > 0 || canAdd(song)" class="song-end">
+              <span
+                class="recent"
+                v-if="song.recency > 0"
+                :style="{ opacity: song.recency }"
+                :title="`Last set: ${song.last_set}`"
+              ><Icon name="circle" /></span>
+              <button v-if="canAdd(song)" class="add" title="Add to set" aria-label="Add to set" @click.stop="addToSet(song)"><Icon name="plus" /></button>
+            </span>
           </li>
         </template>
       </draggable>
@@ -539,11 +542,32 @@ function toEntry(song: Row): SetEntry {
   text-overflow: ellipsis;
 }
 
+/* The dot and the + share one spot at the row's right end, so a row has no empty space after
+   its title on a computer: the dot shows there, and the + takes its place on hover. */
+.song .song-end {
+  position: relative;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .song .recent {
-  padding: 0 6px;
   font-size: 6px;
   color: var(--accent);
   display: inline-flex;
+}
+
+.song .song-end .add {
+  position: absolute;
+  inset: 0;
+}
+
+.song:not(.cant-add):hover .recent,
+.song .song-end:focus-within .recent {
+  visibility: hidden;
 }
 
 .song .add {
@@ -590,6 +614,20 @@ function toEntry(song: Row): SetEntry {
     width: 40px;
     height: 40px;
     font-size: 17px;
+  }
+  /* A phone has no hover, so the + always shows at the row's end, with the dot just before it. */
+  .song .song-end {
+    width: auto;
+    height: auto;
+  }
+  .song .song-end .add {
+    position: static;
+  }
+  .song .song-end .recent,
+  .song:not(.cant-add):hover .recent,
+  .song .song-end:focus-within .recent {
+    visibility: visible;
+    padding: 0 6px;
   }
   /* The song list packs its rows closer on a phone, so more songs fit on screen. Each row is
      still one tap target to open the song, and the add button keeps its full width. */
