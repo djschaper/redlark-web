@@ -1,6 +1,9 @@
 import type {
+  AdminOrg,
+  AdminUser,
   AppInfo,
   Attachment,
+  DeletePlan,
   ExportFormat,
   FeedbackItem,
   FeedbackKind,
@@ -172,6 +175,28 @@ export const api = {
   addMember: (id: string, data: { email: string; role: string; password?: string; name?: string }) =>
     request('POST', `${lib(id)}/members`, data),
   removeMember: (id: string, userId: string) => request<void>('DELETE', `${lib(id)}/members/${enc(userId)}`),
+
+  // Site admins only (the Admin page).
+  adminUsers: () => request<AdminUser[]>('GET', '/api/admin/users'),
+  adminOrgs: () => request<AdminOrg[]>('GET', '/api/admin/orgs'),
+  adminCreateUser: (data: {
+    email: string
+    password: string
+    name?: string
+    org_name?: string
+    library_name?: string
+    org_id?: string
+    role?: OrgRole
+    is_admin?: boolean
+  }) => request<AdminUser>('POST', '/api/admin/users', data),
+  adminUpdateUser: (id: string, data: { name?: string; disabled?: boolean; is_admin?: boolean }) =>
+    request<AdminUser>('PATCH', `/api/admin/users/${enc(id)}`, data),
+  adminSetPassword: (id: string, password: string) =>
+    request<void>('PUT', `/api/admin/users/${enc(id)}/password`, { password }),
+  adminAddToOrg: (orgId: string, data: { user_id: string; role: OrgRole }) =>
+    request<AdminOrg>('POST', `/api/admin/orgs/${enc(orgId)}/members`, data),
+  adminDeletePlan: (id: string) => request<DeletePlan>('GET', `/api/admin/users/${enc(id)}/delete-plan`),
+  adminDeleteUser: (id: string) => request<DeletePlan>('DELETE', `/api/admin/users/${enc(id)}`),
 
   orgs: () => request<Org[]>('GET', '/api/orgs'),
   createOrg: (name: string) => request<Org>('POST', '/api/orgs', { name }),

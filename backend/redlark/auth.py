@@ -78,7 +78,8 @@ def user_for_token(db: Session, token: str | None) -> User | None:
     expires = sess.expires_at if sess.expires_at.tzinfo else sess.expires_at.replace(tzinfo=UTC)
     if expires < datetime.now(UTC):
         return None
-    return db.get(User, sess.user_id)
+    user = db.get(User, sess.user_id)
+    return None if user is None or user.disabled_at is not None else user
 
 
 def end_session(db: Session, token: str | None) -> None:

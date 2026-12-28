@@ -142,6 +142,38 @@ export interface Roster {
   people: Person[]
 }
 
+/** An account as the admin page lists it. */
+export interface AdminUser {
+  id: string
+  email: string
+  name: string
+  is_admin: boolean
+  disabled: boolean
+  created_at: string | null
+  last_sign_in: string | null
+  libraries: number
+  orgs: { id: string; name: string; role: OrgRole }[]
+}
+
+/** An organization as the admin page lists it, with what's in it. */
+export interface AdminOrg {
+  id: string
+  name: string
+  created_at: string | null
+  members: OrgMember[]
+  libraries: { id: string; name: string }[]
+  songs: number
+  sets: number
+  storage_bytes: number
+}
+
+/** What deleting an account would do (see admin.plan_delete on the server). */
+export interface DeletePlan {
+  delete_orgs: { id: string; name: string }[]
+  leave_orgs: { id: string; name: string }[]
+  blocked_by: { id: string; name: string }[]
+}
+
 export interface User {
   id: string
   email: string

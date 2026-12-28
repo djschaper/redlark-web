@@ -75,6 +75,7 @@ function go(path: string) {
             <button v-if="!app.isLocal && app.user?.is_admin" id="feedback-inbox-button" @click="go('/feedback')">
               <Icon name="inbox" />Feedback inbox
             </button>
+            <button v-if="app.user?.is_admin" id="admin-button" @click="go('/admin')"><Icon name="userShield" />Admin</button>
             <button v-if="!app.isLocal && offlineSupported && !installed" id="install-button" @click="openInstall">
               <Icon name="mobileScreen" />Install app
             </button>

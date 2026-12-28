@@ -31,6 +31,15 @@ def create_all(engine: Engine) -> None:
     """Create tables directly (SQLite desktop libraries & tests). Hosted Postgres uses Alembic."""
     Base.metadata.create_all(engine)
     _add_set_dates(engine)
+    _add_user_disabled(engine)
+
+
+def _add_user_disabled(engine: Engine) -> None:
+    """A database made before accounts could be turned off gets the column (as migration 0007 does)."""
+    if "disabled_at" in {c["name"] for c in inspect(engine).get_columns("users")}:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE users ADD COLUMN disabled_at TIMESTAMP"))
 
 
 def _add_set_dates(engine: Engine) -> None:
