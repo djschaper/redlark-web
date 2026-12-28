@@ -102,8 +102,15 @@ After that, a site admin can make other accounts from the Admin page in the menu
 ## 5. Nightly backups to S3
 
 1. **S3**: create a bucket in us-west-2, for example `redlark-backups-<something unique>`, with
-   **Block all public access** on (the default). Under **Management**, add a lifecycle rule that
-   expires objects under `db/` after 30 days.
+   **Block all public access** on (the default). Under **Properties**, turn on **Bucket Versioning**.
+   Under **Management**, add two lifecycle rules (the privacy policy promises both):
+   - `db-29-days`, prefix `db/`: **Expire current versions of objects** after 29 days and
+     **Permanently delete noncurrent versions of objects** after 1 day, so database backups are gone
+     within 30 days.
+   - `attachments-30-days`, prefix `attachments/`: **Permanently delete noncurrent versions of
+     objects** after 30 days, and **Delete expired object delete markers**. A file deleted in Redlark
+     is removed from the backup the next night and kept as an old version for 30 days, so it can still
+     be got back if it was deleted by mistake.
 2. **IAM**: create a user `redlark-backup` with no console access, and add this inline policy
    (put your bucket name in):
 
@@ -112,7 +119,7 @@ After that, a site admin can make other accounts from the Admin page in the menu
      "Version": "2012-10-17",
      "Statement": [
        { "Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::BUCKET-NAME/db/*" },
-       { "Effect": "Allow", "Action": "s3:PutObject", "Resource": "arn:aws:s3:::BUCKET-NAME/attachments/*" },
+       { "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": "arn:aws:s3:::BUCKET-NAME/attachments/*" },
        {
          "Effect": "Allow",
          "Action": "s3:ListBucket",
@@ -124,10 +131,12 @@ After that, a site admin can make other accounts from the Admin page in the menu
    ```
 
    The last two statements let the backup copy song attachments (audio and PDF files) to
-   `attachments/`. If you made the user before attachments existed, add them to its policy.
+   `attachments/`, and remove the ones deleted in Redlark. If you made the user before attachments
+   existed, or before `s3:DeleteObject` was added, update its policy.
 
    Then create an access key for it (use case: **Application running outside AWS**).
-3. On the server, save the key, set `REDLARK_BACKUP_BUCKET` in `.env` to your bucket's name, and test:
+3. On the server, save the key, set `REDLARK_BACKUP_BUCKET` in `.env` to your bucket's name and
+   `REDLARK_BACKUP_PRUNE=1` (once step 1's versioning and rules and step 2's policy are in place), and test:
 
    ```bash
    docker run --rm -it -v "$HOME/.aws:/root/.aws" amazon/aws-cli configure   # region: us-west-2, output: json
@@ -174,7 +183,9 @@ Do this once after setting up, and again every few months. Nothing here touches 
    It prints how many users, songs and sets the backup holds and ends with
    `The backup checked out and migrated cleanly on a scratch copy.` Check the counts look right.
 
-Attachments are kept in the bucket without the 30-day rule, since each file is sent once. To get
+Attachments are sent once each and kept while they're in Redlark. With `REDLARK_BACKUP_PRUNE=1`, one
+deleted in Redlark leaves `attachments/` the next night and its old version is removed 30 days later
+(until then it's under **Show versions** in the console). To get
 them back on a new server, with an AWS key that can read the bucket (the backup key can't): `docker run --rm --volumes-from "$(docker compose ps -q app)" -v "$HOME/.aws:/root/.aws:ro" amazon/aws-cli s3 sync "s3://BUCKET-NAME/attachments/" /data/attachments`,
 then `docker compose exec -u 0 app chown -R redlark /data/attachments`.
 

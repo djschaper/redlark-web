@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Re
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from .. import __version__, mail, orgs, ratelimit
+from .. import __version__, accounts, mail, orgs, ratelimit
 from ..auth import (
     SESSION_COOKIE,
     authenticate,
@@ -294,6 +294,45 @@ def update_me(data: MePatch, ctx: AppContext = Depends(get_ctx), user: User | No
         me.name = name
         db.commit()
         return {"user": _user_out(me)}
+
+
+@router.get("/auth/me/deletion")
+def account_deletion_plan(ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)):
+    """What deleting your account would delete, what you'd leave, and anything stopping it."""
+    _server_only(ctx)
+    assert ctx.sessions and user
+    with ctx.sessions() as db:
+        me = db.get(User, user.id)
+        assert me is not None
+        return accounts.deletion_plan(db, me).to_json()
+
+
+class DeleteMeIn(BaseModel):
+    password: str
+
+
+@router.delete("/auth/me", status_code=204)
+def delete_me(
+    data: DeleteMeIn,
+    response: Response,
+    ctx: AppContext = Depends(get_ctx),
+    user: User | None = Depends(current_user),
+):
+    """Delete your own account, after checking your password. See accounts.py for what goes with it."""
+    _server_only(ctx)
+    assert ctx.sessions and user
+    with ctx.sessions() as db:
+        me = db.get(User, user.id)
+        assert me is not None
+        if authenticate(db, me.email, data.password) is None:
+            raise HTTPException(403, "That password isn't right")
+        try:
+            deleted = accounts.delete_account(db, me.id)
+        except accounts.AccountError as exc:
+            raise HTTPException(409, str(exc))
+        db.commit()
+    accounts.remove_library_files(ctx.settings.server_attachments_dir(), deleted)
+    response.delete_cookie(SESSION_COOKIE)
 
 
 # ---------------------------------------------------------------- libraries
