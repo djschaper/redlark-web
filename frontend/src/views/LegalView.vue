@@ -36,6 +36,8 @@ const mailto = computed(() => `mailto:${LEGAL.contactEmail}`)
             tags, sets, libraries, and attached audio and PDF files.</li>
           <li><b>People on your teams:</b> the names of team members and set rosters. Some of these people may not
             have a Redlark account; if you add someone by name, make sure they're fine with it.</li>
+          <li><b>Feedback:</b> messages you send with Send feedback, with the page you were on, the Redlark
+            version and your browser's name, to help fix what you report.</li>
           <li><b>Signing in:</b> a cookie that keeps you signed in. It holds a random code, not your password, and
             expires after a while or when you sign out.</li>
           <li><b>Server logs:</b> like most websites, the server records requests (such as your IP address, the page
@@ -57,8 +59,10 @@ const mailto = computed(() => `mailto:${LEGAL.contactEmail}`)
         <ul>
           <li><b>Your organization:</b> people in your organization can see your name and email address, and the
             libraries, sets and files you share with them, according to the roles they're given.</li>
-          <li><b>Service providers:</b> companies that host or help run Redlark: Amazon Web Services for servers
-            and backups, and, if it's turned on, Sentry for error reports. An error report says what went wrong
+          <li><b>Service providers:</b> companies that host or help run Redlark: Amazon Web Services for servers,
+            backups and the emails Redlark sends (like confirming your address or resetting your password), a
+            forwarding service for mail sent to our support address, and, if it's turned on, Sentry for error
+            reports. An error report says what went wrong
             and on which page, without your songs, password or account details. These companies handle the
             data for us and may not use it for anything else.</li>
           <li><b>When the law requires it:</b> we may disclose information if a valid legal request requires it.</li>
