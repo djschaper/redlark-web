@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import FeedbackDialog from './components/FeedbackDialog.vue'
 import InstallDialog from './components/InstallDialog.vue'
 import Icon from './components/Icon.vue'
 import NavHeader from './components/NavHeader.vue'
 import { desktop } from './lib/desktop'
+import { feedbackOpen } from './lib/feedback'
 import { installDialogOpen, installed } from './lib/install'
 import { useAppStore } from './stores/app'
 import { useOfflineStore } from './stores/offline'
@@ -119,6 +121,7 @@ async function openUpdate() {
       <RouterView v-else />
     </main>
     <InstallDialog v-if="installDialogOpen" @close="closeInstall" />
+    <FeedbackDialog v-if="feedbackOpen" @close="feedbackOpen = false" />
     <div v-if="app.toast" class="toast" :class="{ error: app.toast.error }" @click="app.toast = null">
       {{ app.toast.text }}
     </div>

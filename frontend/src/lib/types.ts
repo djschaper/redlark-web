@@ -160,6 +160,21 @@ export interface AppInfo {
   active_library?: string
 }
 
+export type FeedbackKind = 'bug' | 'idea' | 'question' | 'other'
+
+/** A message sent with Send feedback, as site admins see it. */
+export interface FeedbackItem {
+  id: number
+  kind: FeedbackKind
+  message: string
+  page: string
+  app_version: string
+  user_agent: string
+  created_at: string
+  resolved_at: string | null
+  user: { id: string; name: string; email: string } | null
+}
+
 export type ViewMode = 'chords' | 'lyrics'
 /** Song preview layout: standard text size (scrolls), or shrink to fit the whole song on screen. */
 export type SongLayout = 'standard' | 'fit'

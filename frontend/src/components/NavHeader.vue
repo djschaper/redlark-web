@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { openFeedback } from '../lib/feedback'
 import { installDialogOpen, installed } from '../lib/install'
 import { offlineSupported } from '../lib/offline'
+import { unseenCount } from '../lib/whatsNew'
 import { useAppStore } from '../stores/app'
 import Icon from './Icon.vue'
 
 const app = useAppStore()
 const router = useRouter()
+const route = useRoute()
 const menuOpen = ref(false)
 const initial = computed(() => (app.user?.name || app.user?.email || '').trim().charAt(0).toUpperCase())
 
@@ -20,6 +23,11 @@ async function logout() {
 function openInstall() {
   menuOpen.value = false
   installDialogOpen.value = true
+}
+
+function sendFeedback() {
+  menuOpen.value = false
+  openFeedback(route.fullPath)
 }
 
 function go(path: string) {
@@ -49,6 +57,7 @@ function go(path: string) {
         >
           <span v-if="initial" class="avatar">{{ initial }}</span>
           <Icon v-else name="circleUser" />
+          <span v-if="unseenCount" class="news-dot" aria-hidden="true"></span>
         </button>
         <div id="profile-menu">
           <div id="profile-menu-options" class="menu-popover">
@@ -57,6 +66,15 @@ function go(path: string) {
             <button class="mobile-only" @click="go('/reports')"><Icon name="chartSimple" />Reports</button>
             <button id="libraries-button" @click="go('/libraries')"><Icon name="bookOpen" />Libraries</button>
             <button @click="go('/settings')"><Icon name="gear" />Settings</button>
+            <button id="whats-new-button" @click="go('/whats-new')">
+              <Icon name="bullhorn" />What's new<span v-if="unseenCount" class="news-dot inline" aria-label="New"></span>
+            </button>
+            <button v-if="!app.isLocal && app.user" id="feedback-button" @click="sendFeedback">
+              <Icon name="comment" />Send feedback
+            </button>
+            <button v-if="!app.isLocal && app.user?.is_admin" id="feedback-inbox-button" @click="go('/feedback')">
+              <Icon name="inbox" />Feedback inbox
+            </button>
             <button v-if="!app.isLocal && offlineSupported && !installed" id="install-button" @click="openInstall">
               <Icon name="mobileScreen" />Install app
             </button>
@@ -157,6 +175,7 @@ function go(path: string) {
   display: flex;
   align-items: center;
   justify-content: center;
+  position: relative;
 }
 
 .avatar {
@@ -170,6 +189,24 @@ function go(path: string) {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* Something in What's new that hasn't been seen on this device. */
+.news-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e0523f;
+  box-shadow: 0 0 0 2px var(--header-bg);
+}
+
+.news-dot.inline {
+  position: static;
+  margin-left: auto;
+  box-shadow: none;
 }
 
 #profile-icon:hover .avatar {

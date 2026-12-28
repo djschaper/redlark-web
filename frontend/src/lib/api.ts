@@ -2,6 +2,8 @@ import type {
   AppInfo,
   Attachment,
   ExportFormat,
+  FeedbackItem,
+  FeedbackKind,
   LibraryInfo,
   Org,
   OrgMember,
@@ -151,6 +153,14 @@ export const api = {
     request<{ user: AppInfo['user'] }>('POST', '/api/auth/signup', data),
   logout: () => request<void>('POST', '/api/auth/logout'),
   updateMe: (data: { name: string }) => request<{ user: AppInfo['user'] }>('PATCH', '/api/auth/me', data),
+
+  sendFeedback: (data: { kind: FeedbackKind; message: string; page: string; app_version: string }) =>
+    request<FeedbackItem>('POST', '/api/feedback', data),
+  /** Site admins only. */
+  feedback: (status: 'open' | 'resolved' | 'all' = 'open') =>
+    request<{ items: FeedbackItem[]; open: number }>('GET', `/api/feedback?status=${status}`),
+  resolveFeedback: (id: number, resolved: boolean) =>
+    request<FeedbackItem>('PATCH', `/api/feedback/${id}`, { resolved }),
 
   libraries: () => request<LibraryInfo[]>('GET', '/api/libraries'),
   createLibrary: (data: { name: string; kind?: string; path?: string; set_song_path?: string }) =>
