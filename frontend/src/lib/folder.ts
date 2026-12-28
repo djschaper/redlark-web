@@ -9,6 +9,10 @@
 //   .redlark/                                  what the app itself reads with no signal (index.json
 //                                              and the server's answers, as JSON)
 //
+// Edits made to the song and set files outside Redlark, and new files put in Songs or Sets, are
+// found by comparing each file with what Redlark last wrote (``scan``), and sent to the server as if
+// they were made in the app (src/stores/offline.ts).
+//
 // The service worker (pwa/sw.js) reads the same folder when there's no signal: keep FOLDER_DB,
 // FOLDER_STORE, FOLDER_KEY, META_FOLDER, INDEX_FILE and the index format in step with it.
 
@@ -26,6 +30,9 @@ interface PermissionHandle {
   queryPermission(options: PermissionOptions): Promise<Permission>
   requestPermission(options: PermissionOptions): Promise<Permission>
   keys(): AsyncIterableIterator<string>
+}
+interface ListedFolder {
+  values(): AsyncIterableIterator<{ kind: 'file' | 'directory'; name: string }>
 }
 interface PickerWindow {
   showDirectoryPicker(options?: { id?: string; mode?: 'read' | 'readwrite'; startIn?: string }): Promise<FileSystemDirectoryHandle>
@@ -133,20 +140,6 @@ export function safeFolderName(name: string): string {
   return clean || 'Untitled'
 }
 
-/** One folder name per library, with " (2)" and so on when two would be the same. */
-export function libraryFolderNames(libraries: { id: string; name: string }[]): Record<string, string> {
-  const used = new Set<string>()
-  const out: Record<string, string> = {}
-  for (const lib of libraries) {
-    const base = safeFolderName(lib.name)
-    let name = base
-    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base} (${n})`
-    used.add(name.toLowerCase())
-    out[lib.id] = name
-  }
-  return out
-}
-
 /** A short, steady hash (FNV-1a) of a text, to tell whether a file needs writing again. */
 export function hashText(text: string): string {
   let h = 0x811c9dc5
@@ -169,6 +162,18 @@ export async function readFile(root: FileSystemDirectoryHandle, path: string): P
   const p = parts(path)
   const dir = await folderAt(root, p.slice(0, -1), false)
   return (await dir.getFileHandle(p[p.length - 1])).getFile()
+}
+
+/** The names of the files (not folders) directly in a folder; none when it isn't there. */
+export async function listFiles(root: FileSystemDirectoryHandle, path: string): Promise<string[]> {
+  const out: string[] = []
+  try {
+    const dir = await folderAt(root, parts(path), false)
+    for await (const entry of (dir as unknown as ListedFolder).values()) if (entry.kind === 'file') out.push(entry.name)
+  } catch {
+    /* no such folder */
+  }
+  return out.sort()
 }
 
 export async function writeFile(root: FileSystemDirectoryHandle, path: string, data: string | Blob | ReadableStream<Uint8Array>): Promise<void> {
@@ -229,9 +234,40 @@ export interface FolderIndex {
   user: string
   /** Address (path and query) -> the file with the server's answer. */
   answers: Record<string, IndexEntry>
-  /** Library id -> its folder and the song and set files written there (path -> hash). */
-  libraries: Record<string, { folder: string; texts: Record<string, string> }>
+  /** Library id -> its folder, the song and set files written there (path -> hash), and each one's id. */
+  libraries: Record<string, LibraryFiles>
+  /** New files that couldn't be read (path -> hash), not tried again until they change. */
+  skipped?: Record<string, string>
 }
+
+interface LibraryFiles {
+  folder: string
+  texts: Record<string, string>
+  ids?: Record<string, string>
+}
+
+/** A song or set file in a library's folder (``file`` is its path inside that folder). */
+export interface FolderFile {
+  path: string
+  file: string
+  kind: 'song' | 'set'
+  text: string
+  id?: string
+  /** What Redlark last wrote there (edited files only). */
+  hash?: string
+}
+
+/** What changed in a library's folder since Redlark last wrote it. */
+export interface FolderChanges {
+  edited: FolderFile[]
+  added: FolderFile[]
+  removed: Omit<FolderFile, 'text'>[]
+}
+
+// Files skipped when looking for new ones: hidden files and what file managers leave behind.
+const IGNORED = /^(\.|~\$)|^(desktop\.ini|thumbs\.db)$|\.(tmp|bak|swp)$/i
+// A song or set file larger than this isn't read (it's not a song).
+const MAX_TEXT_BYTES = 2_000_000
 
 const INDEX_PATH = `${META_FOLDER}/${INDEX_FILE}`
 
@@ -323,20 +359,95 @@ export class FolderStore implements DeviceStore {
     return Object.keys(this.index.answers).map((k) => new Request(new URL(k, this.origin)))
   }
 
-  /** Write a library's song and set files into its folder, and remove ones it no longer has. */
-  async writeTexts(libraryId: string, folder: string, files: { file: string; text: string }[]): Promise<void> {
+  /**
+   * Write a library's song and set files into its folder, and remove ones it no longer has. Files in
+   * ``hold`` (edited or removed in the folder, waiting on the user) are left as they are.
+   */
+  async writeTexts(
+    libraryId: string,
+    folder: string,
+    files: { file: string; text: string; id?: string }[],
+    hold: Set<string> = new Set(),
+  ): Promise<void> {
     const before = this.index.libraries[libraryId]
     const old = before?.texts ?? {}
+    const oldIds = before?.ids ?? {}
     const texts: Record<string, string> = {}
+    const ids: Record<string, string> = {}
+    for (const path of hold) {
+      if (path in old) texts[path] = old[path]
+      if (path in oldIds) ids[path] = oldIds[path]
+    }
     for (const f of files) {
       const path = `${folder}/${f.file}`
+      if (hold.has(path)) continue
       const hash = hashText(f.text)
       texts[path] = hash
+      if (f.id) ids[path] = f.id
       if (old[path] !== hash) await writeFile(this.root, path, f.text)
     }
     for (const path of Object.keys(old)) if (!(path in texts)) await removeFile(this.root, path)
-    this.index.libraries[libraryId] = { folder, texts }
+    this.index.libraries[libraryId] = { folder, texts, ids }
     this.dirty = true
+  }
+
+  /** Have the next ``writeTexts`` write this file again, even if Redlark's version hasn't changed. */
+  rewrite(libraryId: string, path: string): void {
+    const lib = this.index.libraries[libraryId]
+    if (!lib || !(path in lib.texts)) return
+    lib.texts[path] = ''
+    this.dirty = true
+  }
+
+  /**
+   * Compare a library's folder with what Redlark last wrote there: song and set files edited or
+   * removed since, and new files in Songs or Sets.
+   */
+  async scan(libraryId: string): Promise<FolderChanges> {
+    const changes: FolderChanges = { edited: [], added: [], removed: [] }
+    const lib = this.index.libraries[libraryId]
+    if (!lib) return changes
+    const kindOf = (file: string): 'song' | 'set' => (file.startsWith('Sets/') ? 'set' : 'song')
+    for (const [path, hash] of Object.entries(lib.texts)) {
+      if (!hash) continue // to be written again (rewrite)
+      const file = path.slice(lib.folder.length + 1)
+      const id = lib.ids?.[path]
+      let text: string
+      try {
+        text = await (await readFile(this.root, path)).text()
+      } catch {
+        changes.removed.push({ path, file, kind: kindOf(file), id })
+        continue
+      }
+      if (hashText(text) !== hash) changes.edited.push({ path, file, kind: kindOf(file), text, id, hash })
+    }
+    for (const sub of ['Songs', 'Sets'] as const) {
+      for (const name of await listFiles(this.root, `${lib.folder}/${sub}`)) {
+        const path = `${lib.folder}/${sub}/${name}`
+        if (path in lib.texts || IGNORED.test(name)) continue
+        try {
+          const f = await readFile(this.root, path)
+          if (f.size > MAX_TEXT_BYTES) continue
+          const text = await f.text()
+          if (this.index.skipped?.[path] === hashText(text)) continue
+          changes.added.push({ path, file: `${sub}/${name}`, kind: sub === 'Sets' ? 'set' : 'song', text })
+        } catch {
+          /* gone meanwhile */
+        }
+      }
+    }
+    return changes
+  }
+
+  /** Leave a new file that couldn't be read alone, until it changes. */
+  skip(path: string, text: string): void {
+    this.index.skipped = { ...this.index.skipped, [path]: hashText(text) }
+    this.dirty = true
+  }
+
+  /** Remove a file a user added to the folder, once Redlark has brought it in under its own name. */
+  async removeAdded(path: string): Promise<void> {
+    await removeFile(this.root, path)
   }
 
   /** Remove a library's song and set files (it's no longer kept on this device). */
@@ -346,6 +457,44 @@ export class FolderStore implements DeviceStore {
     for (const path of Object.keys(before.texts)) await removeFile(this.root, path)
     delete this.index.libraries[libraryId]
     this.dirty = true
+  }
+
+  /**
+   * One folder name per library. A library keeps the folder it already has unless it was renamed. A
+   * new one never goes into a folder that already holds files Redlark didn't write (an OpenSong
+   * folder of the user's own, say): it gets " (2)" and so on instead.
+   */
+  async folderNames(libraries: { id: string; name: string }[]): Promise<Record<string, string>> {
+    const tracked = new Set(Object.values(this.index.libraries).map((l) => l.folder.toLowerCase()))
+    const used = new Set<string>()
+    const out: Record<string, string> = {}
+    for (const lib of libraries) {
+      const base = safeFolderName(lib.name)
+      const current = this.index.libraries[lib.id]?.folder
+      const fits = (name: string) => name === base || (name.startsWith(`${base} (`) && name.endsWith(')'))
+      if (current && fits(current) && !used.has(current.toLowerCase())) {
+        out[lib.id] = current
+        used.add(current.toLowerCase())
+        continue
+      }
+      let name = base
+      for (let n = 2; used.has(name.toLowerCase()) || (!tracked.has(name.toLowerCase()) && (await this.holdsFiles(name))); n++) {
+        name = `${base} (${n})`
+      }
+      out[lib.id] = name
+      used.add(name.toLowerCase())
+    }
+    return out
+  }
+
+  private async holdsFiles(name: string): Promise<boolean> {
+    try {
+      const dir = await this.root.getDirectoryHandle(name)
+      for await (const _ of (dir as unknown as ListedFolder).values()) return true
+    } catch {
+      /* not there */
+    }
+    return false
   }
 
   /** Library ids with files in the folder. */

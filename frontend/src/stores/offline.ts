@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { api } from '../lib/api'
+import { api, type FolderChangesIn } from '../lib/api'
 import {
   API_CACHE,
   FILES_CACHE,
@@ -24,11 +24,12 @@ import {
   folderAccess,
   folderSupported,
   forgetFolder,
-  libraryFolderNames,
   loadFolder,
+  hashText,
   pickFolder,
   saveFolder,
   type DeviceStore,
+  type FolderFile,
   type FolderState,
 } from '../lib/folder'
 import type { AppInfo, LibraryInfo, SetSummary, SongPayload, SongSetData, SongSummary } from '../lib/types'
@@ -139,28 +140,135 @@ async function forgetLibrary(reads: DeviceStore, id: string): Promise<void> {
   for (const req of await reads.keys()) if (isLibraryItem(req.url, base)) await reads.delete(req)
 }
 
-/**
- * Write a library's songs and sets into its folder as OpenSong files, and say where each of its song
- * files goes. Skips the download when nothing changed since the last time (same folder, same files).
- */
-async function saveLibraryFiles(
-  folder: FolderStore,
-  lib: LibraryInfo,
-  name: string,
-  before: LibrarySaved['folder'],
-): Promise<LibrarySaved['folder']> {
+/** A change in the storage folder that waits on the user, shown on the Libraries page. */
+export interface FolderQuestion {
+  libraryId: string
+  library: string
+  path: string
+  file: string // inside the library's folder, such as "Songs/Amazing Grace"
+  kind: 'song' | 'set'
+  /**
+   * removed: the file was deleted from the folder. both: edited in the folder and in Redlark since the
+   * last save. readonly: edited in a library this account can't change. unreadable: edited, but not
+   * readable as a song or set.
+   */
+  why: 'removed' | 'both' | 'readonly' | 'unreadable'
+  error?: string
+}
+
+/** What the user chose for a FolderQuestion, used on the next save. */
+export type FolderChoice = 'folder' | 'redlark' | 'delete' | 'restore'
+
+interface FolderSync {
+  saved: LibrarySaved['folder']
+  questions: FolderQuestion[]
+  brought: number // songs and sets saved or deleted from the folder's changes
+  notes: string[] // new files that couldn't be read
+}
+
+async function fetchFolder(lib: LibraryInfo, etag: string): Promise<Response> {
   const base = libraryBase(lib.id)
-  const same = before?.name === name && folder.index.libraries[lib.id]?.folder === name
   const res = await fetch(`${base}/folder`, {
     credentials: 'same-origin',
     cache: 'no-store',
-    headers: same && before?.etag ? { 'if-none-match': before.etag } : {},
+    headers: etag ? { 'if-none-match': etag } : {},
   })
   if (res.headers.get(FROM_DEVICE_HEADER)) throw new Error('offline')
-  if (res.status === 304 && before) return before
-  if (!res.ok) throw new Error(`${base}/folder: ${res.status}`)
-  const bundle = (await res.json()) as FolderBundle
-  await folder.writeTexts(lib.id, name, [...bundle.songs, ...bundle.sets])
+  if (!res.ok && res.status !== 304) throw new Error(`${base}/folder: ${res.status}`)
+  return res
+}
+
+/**
+ * Keep a library's folder and Redlark in step. First, edits made to its song and set files outside
+ * Redlark, and new files in Songs or Sets, are sent to the server as if they were made in the app.
+ * A file deleted from the folder, or changed both there and in Redlark, waits on the user (``choices``
+ * holds their answers). Then every song and set is written as an OpenSong file, leaving alone the
+ * files that wait, and each song file is given its place in Attachments. Skips the download when
+ * nothing changed on either side since the last time.
+ */
+async function syncLibraryFolder(
+  folder: FolderStore,
+  lib: LibraryInfo,
+  library: string,
+  name: string,
+  before: LibrarySaved['folder'],
+  canEdit: boolean,
+  choices: Map<string, FolderChoice>,
+): Promise<FolderSync> {
+  const changes = await folder.scan(lib.id)
+  const changed = changes.edited.length + changes.added.length + changes.removed.length > 0
+  const same = before?.name === name && folder.index.libraries[lib.id]?.folder === name
+  let res = await fetchFolder(lib, same && !changed ? (before?.etag ?? '') : '')
+  if (res.status === 304 && before) return { saved: before, questions: [], brought: 0, notes: [] }
+  let bundle = (await res.json()) as FolderBundle
+
+  // What the server has now, by id, to tell whether Redlark changed a file since it was written.
+  const serverHash = new Map<string, string>()
+  for (const f of [...bundle.songs, ...bundle.sets]) serverHash.set(f.id, hashText(f.text))
+  const questions: FolderQuestion[] = []
+  const hold = new Set<string>()
+  const send: FolderChangesIn = { songs: [], sets: [], delete_songs: [], delete_sets: [] }
+  const sentPaths = new Map<string, FolderFile>()
+  const ask = (f: Omit<FolderFile, 'text'>, why: FolderQuestion['why'], error?: string) => {
+    questions.push({ libraryId: lib.id, library, path: f.path, file: f.file, kind: f.kind, why, error })
+    hold.add(f.path)
+  }
+  const queue = (f: FolderFile, id?: string) => {
+    ;(f.kind === 'set' ? send.sets : send.songs).push({ file: f.file, text: f.text, id })
+    sentPaths.set(f.file, f)
+    hold.add(f.path)
+  }
+
+  for (const f of changes.edited) {
+    const choice = choices.get(f.path)
+    if (choice === 'redlark') {
+      folder.rewrite(lib.id, f.path)
+      continue
+    }
+    if (!canEdit) {
+      ask(f, 'readonly')
+      continue
+    }
+    const now = f.id ? serverHash.get(f.id) : undefined
+    // Deleted in Redlark meanwhile: the folder's edit comes back as a new song or set.
+    if (f.id && now === undefined) queue(f)
+    else if (now !== undefined && now !== f.hash && choice !== 'folder') ask(f, 'both')
+    else queue(f, f.id)
+  }
+  if (canEdit) for (const f of changes.added) queue(f)
+  for (const f of changes.removed) {
+    const choice = choices.get(f.path)
+    if (!canEdit || choice === 'restore' || !f.id || !serverHash.has(f.id)) {
+      folder.rewrite(lib.id, f.path)
+      continue
+    }
+    if (choice === 'delete') (f.kind === 'set' ? send.delete_sets : send.delete_songs).push(f.id)
+    else ask(f, 'removed')
+  }
+
+  let brought = 0
+  const notes: string[] = []
+  if (sentPaths.size || send.delete_songs.length || send.delete_sets.length) {
+    const out = await api.folderChanges(lib.id, send)
+    brought = out.saved.length + out.deleted
+    for (const e of out.errors) {
+      const f = sentPaths.get(e.file)
+      if (!f) continue
+      if (changes.added.includes(f)) {
+        folder.skip(f.path, f.text)
+        notes.push(`${library}/${f.file}: ${e.error}`)
+      } else ask(f, 'unreadable', e.error)
+    }
+    for (const s of out.saved) hold.delete(sentPaths.get(s.file)?.path ?? '')
+    res = await fetchFolder(lib, '')
+    bundle = (await res.json()) as FolderBundle
+  }
+  await folder.writeTexts(lib.id, name, [...bundle.songs, ...bundle.sets], hold)
+  // A new file brought in under another name (a ChordPro file, say) is replaced by Redlark's own file.
+  const written = new Set([...bundle.songs, ...bundle.sets].map((f) => `${name}/${f.file}`))
+  for (const f of changes.added) {
+    if (!hold.has(f.path) && !written.has(f.path) && !folder.index.skipped?.[f.path]) await folder.removeAdded(f.path)
+  }
   for (const a of bundle.attachments) folder.place(api.attachmentUrl(lib.id, a.id), `${name}/${a.file}`)
   // A song file saved before under another name (the song or library was renamed) goes to its new name.
   for (const a of bundle.attachments) {
@@ -168,7 +276,7 @@ async function saveLibraryFiles(
     const saved = folder.index.answers[url]
     if (saved && saved.path !== `${name}/${a.file}`) await folder.delete(url)
   }
-  return { name, etag: res.headers.get('etag') || '' }
+  return { saved: { name, etag: res.headers.get('etag') || '' }, questions, brought, notes }
 }
 
 function readJson<T>(key: string): T | null {
@@ -208,6 +316,9 @@ export const useOfflineStore = defineStore('offline', () => {
   // The storage folder: a folder the user picked, where songs, sets and files are kept as files.
   const folderName = ref('')
   const folderState = ref<FolderState>('none')
+  // Changes in the folder that wait on the user, and what they chose (used on the next save).
+  const folderQuestions = ref<FolderQuestion[]>([])
+  const folderChoices = new Map<string, FolderChoice>()
   let lastRun = 0
   let started = false
 
@@ -286,14 +397,19 @@ export const useOfflineStore = defineStore('offline', () => {
       const saves: SavedLibrary[] = []
       const wantedFiles = new Set<string>()
       let failed = 0
-      const folderNames = libraryFolderNames(
-        [
-          ...libraries,
-          ...libraries
-            .filter((l) => l.shared_sets_id)
-            .map((l) => ({ id: l.shared_sets_id!, name: l.org_name ? `${l.org_name} - All libraries` : 'All libraries' })),
-        ].filter((l, i, all) => all.findIndex((x) => x.id === l.id) === i),
-      )
+      const questions: FolderQuestion[] = []
+      const notes: string[] = []
+      let brought = 0
+      // The user's answers are used once, by this save.
+      const choices = new Map(folderChoices)
+      folderChoices.clear()
+      const folderLibraries = [
+        ...libraries,
+        ...libraries
+          .filter((l) => l.shared_sets_id)
+          .map((l) => ({ id: l.shared_sets_id!, name: l.org_name ? `${l.org_name} - All libraries` : 'All libraries' })),
+      ].filter((l, i, all) => all.findIndex((x) => x.id === l.id) === i)
+      const folderNames = folder ? await folder.folderNames(folderLibraries) : {}
       for (const lib of libraries) {
         const mode = libraryMode(lib.id)
         if (mode === 'off') {
@@ -303,13 +419,24 @@ export const useOfflineStore = defineStore('offline', () => {
           continue
         }
         const base = libraryBase(lib.id)
+        // The folder's own changes first, so what's saved next already has them.
+        let folderSaved: LibrarySaved['folder']
+        if (folder) {
+          const sync = await syncLibraryFolder(
+            folder, lib, lib.name, folderNames[lib.id], libInfo[lib.id]?.folder, lib.role !== 'viewer', choices,
+          )
+          folderSaved = sync.saved
+          questions.push(...sync.questions)
+          brought += sync.brought
+          notes.push(...sync.notes)
+        }
         await Promise.all([
           saveRead<SongSummary[]>(reads, `${base}/songs`),
           saveRead<SetSummary[]>(reads, `${base}/sets`),
           saveRead(reads, `${base}/tags`).catch(() => null),
         ])
         const info = await saveLibrary(reads, lib, libInfo[lib.id])
-        if (folder) info.folder = await saveLibraryFiles(folder, lib, folderNames[lib.id], libInfo[lib.id]?.folder)
+        if (folderSaved) info.folder = folderSaved
         libInfo[lib.id] = info
         const files = [...info.pdfs, ...(mode === 'all' ? info.recordings : [])]
         files.forEach((u) => wantedFiles.add(u))
@@ -323,8 +450,15 @@ export const useOfflineStore = defineStore('offline', () => {
       for (const id of shared) {
         await saveRead<SetSummary[]>(reads, `${libraryBase(id)}/sets`)
         const lib = { id, name: 'All libraries' } as LibraryInfo
+        let folderSaved: LibrarySaved['folder']
+        if (folder) {
+          // Sets made with "All libraries" point at songs in several libraries: they're only written here.
+          const sync = await syncLibraryFolder(folder, lib, folderNames[id], folderNames[id], libInfo[id]?.folder, false, choices)
+          folderSaved = sync.saved
+          questions.push(...sync.questions)
+        }
         const info = await saveLibrary(reads, lib, libInfo[id])
-        if (folder) info.folder = await saveLibraryFiles(folder, lib, folderNames[id], libInfo[id]?.folder)
+        if (folderSaved) info.folder = folderSaved
         libInfo[id] = info
       }
       // Libraries this account can no longer open are forgotten.
@@ -344,7 +478,13 @@ export const useOfflineStore = defineStore('offline', () => {
         await folder.save()
         // Kept in the folder now, so the browser doesn't hold a second copy.
         await clearBrowserCopies()
-      }
+        folderQuestions.value = questions
+        if (brought) {
+          app.notify(`Saved ${brought} ${brought === 1 ? 'change' : 'changes'} from the folder ${folderName.value}`)
+          await app.loadSongs()
+        }
+        if (notes.length) lastError.value = `Redlark couldn't read ${notes.join('; ')}`
+      } else folderQuestions.value = []
       saved.value = { at: new Date().toISOString(), libraries: saves, files: wantedFiles.size }
       write(LS_SAVED, JSON.stringify(saved.value))
       if (failed) lastError.value = `${failed} item${failed === 1 ? '' : 's'} couldn't be saved. Redlark tries again later.`
@@ -409,6 +549,13 @@ export const useOfflineStore = defineStore('offline', () => {
     if (folderState.value === 'ready') await refresh(true)
   }
 
+  /** The user's answer to a change in the folder that waits on them; saves again to use it. */
+  async function answerFolder(q: FolderQuestion, choice: FolderChoice) {
+    folderChoices.set(q.path, choice)
+    folderQuestions.value = folderQuestions.value.filter((x) => x.path !== q.path)
+    await refresh(true)
+  }
+
   /** Back to the browser's own storage. The folder and its files stay as they are. */
   async function useBrowserStorage() {
     await forgetFolder()
@@ -438,6 +585,7 @@ export const useOfflineStore = defineStore('offline', () => {
 
   return {
     supported, online, fromDevice, saving, saved, storage, lastError, showingSaved, folderName, folderState,
+    folderQuestions, answerFolder,
     libraryMode, setLibraryMode, start, refresh, clear, loadStorage,
     checkFolder, chooseFolder, allowFolder, useBrowserStorage,
   }

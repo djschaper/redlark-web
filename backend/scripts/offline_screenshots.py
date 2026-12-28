@@ -17,6 +17,7 @@ Exits with an error if the app doesn't open offline, so the check also tests the
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -205,6 +206,29 @@ BROWSER_COPIES = """async () => {
 }"""
 
 
+WRITE_FOLDER_FILE = """async ([path, text]) => {
+    const names = path.split('/')
+    let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Redlark songs')
+    for (const n of names.slice(0, -1)) dir = await dir.getDirectoryHandle(n, { create: true })
+    const w = await (await dir.getFileHandle(names.at(-1), { create: true })).createWritable()
+    await w.write(text)
+    await w.close()
+}"""
+READ_FOLDER_FILE = """async (path) => {
+    const names = path.split('/')
+    let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Redlark songs')
+    for (const n of names.slice(0, -1)) dir = await dir.getDirectoryHandle(n)
+    return (await (await dir.getFileHandle(names.at(-1))).getFile()).text()
+}"""
+REMOVE_FOLDER_FILE = """async (path) => {
+    const names = path.split('/')
+    let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Redlark songs')
+    for (const n of names.slice(0, -1)) dir = await dir.getDirectoryHandle(n)
+    await dir.removeEntry(names.at(-1))
+}"""
+NEW_CHORDPRO = "{title: Crown Him with Many Crowns}\n[D]Crown Him with [G]many [D]crowns\n"
+
+
 def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str, str]]:
     from playwright.sync_api import sync_playwright
 
@@ -256,6 +280,46 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
             snap(page, "offline-phone-set.png", "Phone with no signal: the upcoming set opens from the device")
         page.locator("#set-song-list li.song .song-title-container").first.click()
         page.locator("#preview").get_by_text("Amazing Grace").first.wait_for(timeout=15_000)
+
+    def folder_changes(page) -> None:
+        """Edits made in the storage folder go into Redlark: an edited song, a new ChordPro file, and a
+        deleted song, which waits for the user's answer (checked through the server's answers)."""
+        song = "Grace Church/Songs/Come Thou Fount"
+        text = page.evaluate(READ_FOLDER_FILE, song)
+        page.evaluate(
+            WRITE_FOLDER_FILE, [song, text.replace("every blessing", "every blessing (edited in the folder)")]
+        )
+        page.evaluate(WRITE_FOLDER_FILE, ["Grace Church/Songs/crown him.cho", NEW_CHORDPRO])
+        page.evaluate(REMOVE_FOLDER_FILE, "Grace Church/Songs/Be Thou My Vision")
+        box = page.locator(".storage-folder")
+        page.get_by_role("button", name="Save now").click()
+        box.locator(".folder-questions li", has_text="Be Thou My Vision").wait_for()
+        page.wait_for_function("() => !document.querySelector('.mini-loader')")
+        lib = page.request.get(f"{base}/api/libraries").json()[0]["id"]
+        songs = {s["title"]: s["id"] for s in page.request.get(f"{base}/api/libraries/{lib}/songs").json()}
+        if "Crown Him with Many Crowns" not in songs:
+            raise SystemExit(f"The new ChordPro file wasn't brought in: {sorted(songs)}")
+        if "Be Thou My Vision" not in songs:
+            raise SystemExit("A song deleted from the folder was deleted from Redlark without asking")
+        fount = page.request.get(f"{base}/api/libraries/{lib}/songs/{songs['Come Thou Fount']}").json()
+        if "edited in the folder" not in json.dumps(fount):
+            raise SystemExit("The song edited in the folder wasn't changed in Redlark")
+        paths = page.evaluate(LIST_FOLDER)
+        if "Grace Church/Songs/Crown Him with Many Crowns" not in paths or "Grace Church/Songs/crown him.cho" in paths:
+            raise SystemExit(f"The ChordPro file wasn't replaced by Redlark's own file: {paths}")
+        page.get_by_role("heading", name="This device", exact=True).evaluate(
+            "el => el.scrollIntoView({ block: 'start' })"
+        )
+        snap(
+            page,
+            "offline-folder-changes.png",
+            "Edits in the folder went into Redlark; a song deleted from the folder waits for an answer",
+        )
+        box.get_by_role("button", name="Put it back").click()
+        page.wait_for_function("() => !document.querySelector('.folder-questions')")
+        page.wait_for_function("() => !document.querySelector('.mini-loader')")
+        if "Grace Church/Songs/Be Thou My Vision" not in page.evaluate(LIST_FOLDER):
+            raise SystemExit("Put it back didn't write the song into the folder again")
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -338,6 +402,7 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
             + "</pre><p>Plus .redlark/, what the app reads with no signal.</p></body>"
         )
         snap(fd, "offline-folder-files.png", "The storage folder's files: OpenSong songs and sets, and sheet music")
+        folder_changes(fd)
 
         # Offline: the server is gone, and the phone has no signal either.
         stop_server()

@@ -250,6 +250,75 @@ def folder_layout(store: LibraryStore) -> dict:
     return {"songs": songs, "sets": sets, "attachments": attachments}
 
 
+@dataclass
+class FolderChange:
+    file: str  # path in the library's folder, such as "Songs/Amazing Grace"
+    text: str
+    id: str | None = None  # the song or set it was written for; None for a file new to the folder
+
+
+def apply_folder_changes(
+    store: LibraryStore,
+    songs: list[FolderChange],
+    sets: list[FolderChange],
+    delete_songs: list[str],
+    delete_sets: list[str],
+) -> dict:
+    """Save edits made to a storage folder's files as if they were made in the app.
+
+    An edited song or set file replaces that song or set (keeping its id), a new file adds one
+    (OpenSong, ChordPro or a plain chord sheet, as Import reads them), and the ids in
+    ``delete_songs`` and ``delete_sets`` are deleted. Songs go first so sets can find them.
+    Returns what was saved: ``{"saved": [{file, kind, id}], "deleted": n, "errors": [{file, error}]}``.
+    """
+    import uuid as uuidlib
+
+    saved: list[dict] = []
+    errors: list[dict] = []
+    for change in songs:
+        name = PurePosixPath(change.file).name
+        try:
+            _fmt, song = song_from_text(change.text, name)
+            if change.id:
+                song.uuid = store.get_song(change.id).uuid
+                new_id = store.save_song(song, change.id)
+            else:
+                if store.find_song_id(uuid=song.uuid):
+                    song.uuid = str(uuidlib.uuid4())  # same title as a song already here: keep both
+                new_id = store.save_song(song)
+            saved.append({"file": change.file, "kind": "song", "id": new_id})
+        except Exception as exc:  # a file that can't be read, or a song deleted meanwhile
+            errors.append({"file": change.file, "error": str(exc) or exc.__class__.__name__})
+    for change in sets:
+        name = PurePosixPath(change.file).name
+        try:
+            if not re.search(r"<set[\s>]", change.text.lstrip()[:500]):
+                raise ValueError("This isn't an OpenSong set file")
+            song_set = parse_set_xml(change.text.encode("utf-8"), name)
+            for item in song_set.items:
+                item.song_id = store.find_song_id(title=item.name) or ""
+            if change.id:
+                store.get_set(change.id)  # still there
+            new_id = store.save_set(song_set, change.id)
+            saved.append({"file": change.file, "kind": "set", "id": new_id})
+        except Exception as exc:
+            errors.append({"file": change.file, "error": str(exc) or exc.__class__.__name__})
+    deleted = 0
+    for song_id in delete_songs:
+        try:
+            store.delete_song(song_id)
+            deleted += 1
+        except NotFound:
+            pass
+    for set_id in delete_sets:
+        try:
+            store.delete_set(set_id)
+            deleted += 1
+        except NotFound:
+            pass
+    return {"saved": saved, "deleted": deleted, "errors": errors}
+
+
 # ------------------------------------------------------------------ import
 
 
