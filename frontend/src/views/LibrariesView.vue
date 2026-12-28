@@ -1,9 +1,11 @@
 <script setup lang="ts">
 // Libraries: rename one (owners and admins), pick the one that opens first, choose what this
-// device keeps of each for use with no signal, and import into or export from one.
+// device keeps of each for use with no signal and where (the browser, or a folder the user picks),
+// and import into or export from one.
 import { computed, onMounted, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import ImportExport from '../components/ImportExport.vue'
+import StorageFolder from '../components/StorageFolder.vue'
 import { api } from '../lib/api'
 import { installDialogOpen, installed } from '../lib/install'
 import { formatBytes } from '../lib/offline'
@@ -135,10 +137,9 @@ onMounted(() => offline.loadStorage())
         Open the library I used last
       </label>
 
-      <ImportExport v-if="app.libraries.length" />
-
       <template v-if="showOffline">
         <h3>This device</h3>
+        <StorageFolder />
         <p class="muted">
           Songs, sets and sheet music are saved whenever Redlark has signal. Recordings can be large, so they're
           only kept for libraries set to <b>Also recordings</b>.
@@ -150,15 +151,24 @@ onMounted(() => offline.loadStorage())
           <button class="btn secondary small" :disabled="offline.saving || !offline.online" @click="offline.refresh(true)">
             <span v-if="offline.saving" class="mini-loader"></span> {{ offline.saving ? 'Saving…' : 'Save now' }}
           </button>
-          <button class="btn secondary small" :disabled="offline.saving || !offline.saved" @click="clearOffline">
+          <button
+            v-if="offline.folderState === 'none'"
+            class="btn secondary small"
+            :disabled="offline.saving || !offline.saved"
+            @click="clearOffline"
+          >
             Remove from this device
           </button>
         </div>
         <small class="muted">
-          <template v-if="savedAt">Last saved {{ savedAt }}. </template>{{ storageText }}
+          <template v-if="savedAt">Last saved {{ savedAt }}. </template>
+          <template v-if="offline.folderState === 'none'">{{ storageText }}</template>
         </small>
         <p v-if="offline.lastError" class="error-text"><small>{{ offline.lastError }}</small></p>
       </template>
+
+      <ImportExport v-if="app.libraries.length" />
+
     </div>
   </div>
 </template>

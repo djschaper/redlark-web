@@ -61,3 +61,41 @@ def test_offline_bundle_has_every_song_and_set(tmp_path):
     assert changed.status_code == 200 and len(changed.json()["songs"]) == 4
 
     assert TestClient(app).get(f"/api/libraries/{lib}/offline").status_code == 401
+
+
+def test_folder_bundle_lays_a_library_out_as_opensong_files(tmp_path):
+    app = create_app(Settings(mode="server", database_url=f"sqlite:///{tmp_path / 's.db'}", allow_signup=True))
+    c = TestClient(app)
+    c.post("/api/auth/signup", json={"email": "a@x.org", "password": "password1", "library_name": "Church"})
+    lib = c.get("/api/libraries").json()[0]["id"]
+    grace = c.post(
+        f"/api/libraries/{lib}/songs", json={"title": "Amazing Grace", "key": "G", "lyrics": "[V1]\n.G\n Hi"}
+    )
+    grace_id = grace.json()["id"]
+    # Two songs whose file names would be the same, and one with characters files can't have.
+    c.post(f"/api/libraries/{lib}/songs", json={"title": "Amazing Grace.", "key": "A"})
+    c.post(f"/api/libraries/{lib}/songs", json={"title": "Why? Because: 1.5"})
+    pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+    c.post(
+        f"/api/libraries/{lib}/songs/{grace_id}/attachments",
+        files={"file": ("lead sheet.pdf", pdf, "application/pdf")},
+    )
+    c.post(f"/api/libraries/{lib}/sets", json={"name": "2027-01-03", "items": [{"song_id": grace_id, "key": "G"}]})
+
+    r = c.get(f"/api/libraries/{lib}/folder")
+    assert r.status_code == 200
+    data = r.json()
+    files = {s["file"] for s in data["songs"]}
+    assert files in ({"Songs/Amazing Grace", "Songs/Amazing Grace (2)", "Songs/Why Because 15"},)
+    song = next(s for s in data["songs"] if s["id"] == grace_id)
+    assert song["text"].lstrip().startswith("<?xml") and "<title>Amazing Grace</title>" in song["text"]
+    assert data["sets"] == [{"id": data["sets"][0]["id"], "file": "Sets/2027-01-03", "text": data["sets"][0]["text"]}]
+    assert "<set " in data["sets"][0]["text"]
+    if data["attachments"]:  # the PDF is kept where attachments are allowed
+        a = data["attachments"][0]
+        assert a["song_id"] == grace_id and a["kind"] == "pdf"
+        assert a["file"] == f"Attachments/{song['file'].removeprefix('Songs/')}/lead sheet.pdf"
+
+    again = c.get(f"/api/libraries/{lib}/folder", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304
+    assert TestClient(app).get(f"/api/libraries/{lib}/folder").status_code == 401

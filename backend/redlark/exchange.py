@@ -205,6 +205,51 @@ def export_library(store: LibraryStore, fmt: Literal["opensong", "chordpro"], na
     return _zip(files, safe_filename(name))
 
 
+def _unique_name(name: str, used: set[str]) -> str:
+    """``name``, or ``name (2)`` and so on when taken. Compared without case, as on Windows and macOS."""
+    out, n = name, 2
+    while out.lower() in used:
+        out = f"{name} ({n})"
+        n += 1
+    used.add(out.lower())
+    return out
+
+
+def folder_layout(store: LibraryStore) -> dict:
+    """A library as the files of an OpenSong folder, for the installed app's storage folder.
+
+    Same layout as a folder library: ``Songs/<title>`` and ``Sets/<name>`` as OpenSong files, and
+    each song's sheet music and recordings in ``Attachments/<song file name>/``. Returns the text of
+    every song and set file and where each attachment goes; the app downloads attachments itself.
+    """
+    songs: list[dict] = []
+    sets: list[dict] = []
+    attachments: list[dict] = []
+    used_songs: set[str] = set()
+    for summary in store.list_songs():
+        try:
+            song = store.get_song(summary.id)
+        except NotFound:
+            continue
+        name = _unique_name(safe_filename(song.title), used_songs)
+        songs.append({"id": summary.id, "file": f"Songs/{name}", "text": song_to_xml(song)})
+        used_files: set[str] = set()
+        for a in store.list_attachments(summary.id):
+            filename = _unique_name(a.filename or "file", used_files)
+            attachments.append(
+                {"id": a.id, "song_id": summary.id, "kind": a.kind, "file": f"Attachments/{name}/{filename}"}
+            )
+    used_sets: set[str] = set()
+    for summary in store.list_sets():
+        try:
+            song_set = store.get_set(summary.id)
+        except NotFound:
+            continue
+        name = _unique_name(safe_filename(song_set.name), used_sets)
+        sets.append({"id": summary.id, "file": f"Sets/{name}", "text": set_to_xml(song_set)})
+    return {"songs": songs, "sets": sets, "attachments": attachments}
+
+
 # ------------------------------------------------------------------ import
 
 
