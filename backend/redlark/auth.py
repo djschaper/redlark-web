@@ -59,12 +59,13 @@ def set_password(db: Session, email: str, password: str) -> User:
     return replace_password(db, user, password)
 
 
-def replace_password(db: Session, user: User, password: str) -> User:
-    """New password for ``user``: signs out all of their sessions and voids unused reset links."""
+def replace_password(db: Session, user: User, password: str, keep_session: str | None = None) -> User:
+    """New password for ``user``: signs out all of their sessions (but ``keep_session``, the one
+    changing it while signed in) and voids unused reset links."""
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters")
     user.password_hash = hash_password(password)
-    db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    end_other_sessions(db, user, keep_session)
     db.execute(delete(EmailToken).where(EmailToken.user_id == user.id, EmailToken.purpose == "reset"))
     db.flush()
     return user
@@ -151,6 +152,21 @@ def end_session(db: Session, token: str | None) -> None:
     if token:
         db.execute(delete(UserSession).where(UserSession.token == token))
         db.commit()
+
+
+def other_sessions(db: Session, user: User, keep: str | None) -> int:
+    """How many unexpired sessions ``user`` has besides ``keep`` (other browsers, phones, the desktop app)."""
+    now = datetime.now(UTC)
+    rows = db.scalars(
+        select(UserSession).where(UserSession.user_id == user.id, UserSession.token != (keep or ""))
+    ).all()
+    return sum(1 for r in rows if (r.expires_at if r.expires_at.tzinfo else r.expires_at.replace(tzinfo=UTC)) >= now)
+
+
+def end_other_sessions(db: Session, user: User, keep: str | None) -> None:
+    """Sign ``user`` out everywhere except the session ``keep`` (None: everywhere)."""
+    db.execute(delete(UserSession).where(UserSession.user_id == user.id, UserSession.token != (keep or "")))
+    db.flush()
 
 
 def role_at_least(role: str | None, needed: str) -> bool:

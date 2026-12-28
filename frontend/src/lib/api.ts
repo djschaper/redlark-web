@@ -171,6 +171,10 @@ export const api = {
   updateMe: (data: { name: string }) => request<{ user: AppInfo['user'] }>('PATCH', '/api/auth/me', data),
   deletionPlan: () => request<DeletionPlan>('GET', '/api/auth/me/deletion'),
   deleteMe: (password: string) => request<void>('DELETE', '/api/auth/me', { password }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<{ user: AppInfo['user']; signed_out: number }>('POST', '/api/auth/change-password', { current_password, new_password }),
+  mySessions: () => request<{ others: number }>('GET', '/api/auth/sessions'),
+  signOutOthers: () => request<{ signed_out: number }>('POST', '/api/auth/sessions/sign-out-others'),
 
   sendFeedback: (data: { kind: FeedbackKind; message: string; page: string; app_version: string }) =>
     request<FeedbackItem>('POST', '/api/feedback', data),

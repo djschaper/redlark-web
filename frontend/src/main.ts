@@ -20,6 +20,7 @@ const router = createRouter({
     // Open without signing in.
     { path: '/privacy', name: 'privacy', component: () => import('./views/LegalView.vue'), props: { doc: 'privacy' }, meta: { public: true } },
     { path: '/terms', name: 'terms', component: () => import('./views/LegalView.vue'), props: { doc: 'terms' }, meta: { public: true } },
+    { path: '/account', name: 'account', component: () => import('./views/AccountView.vue') },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
     { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue') },
     { path: '/libraries', name: 'libraries', component: () => import('./views/LibrariesView.vue') },

@@ -61,7 +61,12 @@ function go(path: string) {
         </button>
         <div id="profile-menu">
           <div id="profile-menu-options" class="menu-popover">
-            <div v-if="app.user" class="profile-name">{{ app.user.name || app.user.email }}</div>
+            <button v-if="app.user && !app.isLocal" id="profile-summary" class="profile-name" @click="go('/account')">
+              <span class="profile-display-name">{{ app.user.name || app.user.email }}</span>
+              <span v-if="app.user.name" class="profile-email">{{ app.user.email }}</span>
+            </button>
+            <div v-else-if="app.user" class="profile-name">{{ app.user.name || app.user.email }}</div>
+            <button v-if="!app.isLocal && app.user" id="account-button" @click="go('/account')"><Icon name="circleUser" />Account</button>
             <button class="mobile-only" @click="go('/org')"><Icon name="users" />Teams</button>
             <button class="mobile-only" @click="go('/reports')"><Icon name="chartSimple" />Reports</button>
             <button id="libraries-button" @click="go('/libraries')"><Icon name="bookOpen" />Libraries</button>
@@ -241,6 +246,35 @@ function go(path: string) {
   font-size: 12px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 4px;
+}
+
+/* Name and email at the top of the menu; opens the Account page. */
+#profile-menu-options #profile-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  min-height: 0;
+  padding: 6px 10px 8px;
+  border-radius: 6px 6px 0 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+}
+
+.profile-display-name {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.profile-email {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #profile-menu-options #logout-button {

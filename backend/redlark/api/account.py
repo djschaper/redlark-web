@@ -15,13 +15,16 @@ from ..auth import (
     SESSION_COOKIE,
     authenticate,
     create_user,
+    end_other_sessions,
     end_session,
     issue_token,
     membership_role,
+    other_sessions,
     replace_password,
     role_at_least,
     start_session,
     use_token,
+    verify_password,
 )
 from ..context import AppContext
 from ..db.models import ROLES, Library, Membership, Organization, User
@@ -296,6 +299,75 @@ def update_me(data: MePatch, ctx: AppContext = Depends(get_ctx), user: User | No
         return {"user": _user_out(me)}
 
 
+def _check_password(ctx: AppContext, request: Request, me: User, password: str, wrong: str) -> None:
+    """Check a signed-in user's own password. Wrong tries count toward the same limits as log-in, so a
+    left-open session can't be used to guess it."""
+    lim, ip = ctx.limiter, ratelimit.client_ip(request)
+    lim.check(f"login-email:{me.email}", *ratelimit.LOGIN_FAILS_PER_EMAIL)
+    lim.check(f"login-ip:{ip}", *ratelimit.LOGIN_FAILS_PER_IP)
+    if not verify_password(me.password_hash, password):
+        lim.record(f"login-email:{me.email}")
+        lim.record(f"login-ip:{ip}")
+        # 403, not 401: the app treats 401 as signed out.
+        raise HTTPException(403, wrong)
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(max_length=1024)
+    new_password: str = Field(max_length=1024)
+
+
+@router.post("/auth/change-password")
+def change_password(
+    data: PasswordChangeIn,
+    request: Request,
+    ctx: AppContext = Depends(get_ctx),
+    user: User | None = Depends(current_user),
+):
+    """Change your password while signed in. Signs out your other devices and keeps this one."""
+    _server_only(ctx)
+    assert ctx.sessions and user
+    with ctx.sessions() as db:
+        me = db.get(User, user.id)
+        assert me is not None
+        _check_password(ctx, request, me, data.current_password, "Your current password isn't right")
+        if len(data.new_password) < 8:
+            raise HTTPException(400, "Your new password must be at least 8 characters")
+        if data.new_password == data.current_password:
+            raise HTTPException(400, "Your new password is the same as your current one")
+        signed_out = other_sessions(db, me, session_token(request))
+        replace_password(db, me, data.new_password, keep_session=session_token(request))
+        db.commit()
+        ctx.limiter.reset(f"login-email:{me.email}")
+        return {"user": _user_out(me), "signed_out": signed_out}
+
+
+@router.get("/auth/sessions")
+def my_sessions(request: Request, ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)):
+    """How many other devices (browsers, phones, the desktop app) are signed in to your account."""
+    _server_only(ctx)
+    assert ctx.sessions and user
+    with ctx.sessions() as db:
+        me = db.get(User, user.id)
+        assert me is not None
+        return {"others": other_sessions(db, me, session_token(request))}
+
+
+@router.post("/auth/sessions/sign-out-others")
+def sign_out_others(request: Request, ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)):
+    """Sign out of every other device. This one stays signed in."""
+    _server_only(ctx)
+    assert ctx.sessions and user
+    with ctx.sessions() as db:
+        me = db.get(User, user.id)
+        assert me is not None
+        token = session_token(request)
+        signed_out = other_sessions(db, me, token)
+        end_other_sessions(db, me, token)
+        db.commit()
+        return {"signed_out": signed_out}
+
+
 @router.get("/auth/me/deletion")
 def account_deletion_plan(ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)):
     """What deleting your account would delete, what you'd leave, and anything stopping it."""
@@ -314,6 +386,7 @@ class DeleteMeIn(BaseModel):
 @router.delete("/auth/me", status_code=204)
 def delete_me(
     data: DeleteMeIn,
+    request: Request,
     response: Response,
     ctx: AppContext = Depends(get_ctx),
     user: User | None = Depends(current_user),
@@ -324,8 +397,7 @@ def delete_me(
     with ctx.sessions() as db:
         me = db.get(User, user.id)
         assert me is not None
-        if authenticate(db, me.email, data.password) is None:
-            raise HTTPException(403, "That password isn't right")
+        _check_password(ctx, request, me, data.password, "That password isn't right")
         try:
             deleted = accounts.delete_account(db, me.id)
         except accounts.AccountError as exc:
