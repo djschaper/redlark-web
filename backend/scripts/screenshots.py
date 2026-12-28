@@ -12,7 +12,8 @@ captures only the screens that show one of them, so a pull request gets pictures
 changed and not the whole app. Without it, every screen is captured.
 ``--pr-body FILE`` takes the pull request's description. A line in it such as
 ``Screens: header, fit`` captures just those screens (names in SCREENS below), for a change to a
-shared file that would otherwise picture screens that look the same as before.
+shared file that would otherwise picture screens that look the same as before. ``Screens: none``
+captures nothing, for a change that doesn't alter any screen.
 ``--seed-only`` starts the app and loads the sample data without a browser (to check the data).
 Writes OUT_DIR/*.png and OUT_DIR/index.md (one line per picture: file name and caption).
 """
@@ -229,6 +230,8 @@ def screens_named(pr_body: str) -> set[str] | None:
     for line in pr_body.splitlines():
         head, sep, rest = line.strip().strip("*_").partition(":")
         if sep and head.strip().strip("*_").lower() == "screens":
+            if rest.strip().strip("`*_ ").lower() == "none":
+                return set()  # nothing on screen changed (a server-only change, for example)
             names = {n.strip().strip("`*_ ").lower() for n in rest.split(",")}
             names = {n for n in names if n in SCREENS}
             if names:
@@ -239,7 +242,7 @@ def screens_named(pr_body: str) -> set[str] | None:
 def screen_filter(changed: list[str] | None, named: set[str] | None = None):
     """A test, by screen name, for which screens to capture: the named ones, all of them, or those
     showing a changed file."""
-    if named:
+    if named is not None:
         return lambda name: name in named
     if changed is None or any(_covers(EVERY_SCREEN, p) for p in changed):
         return lambda name: name != "fit"  # "song" already has the Fit pictures

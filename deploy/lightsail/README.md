@@ -12,7 +12,8 @@ Files in this folder:
 | `Caddyfile` | HTTPS for `REDLARK_HOST`, proxied to the app |
 | `.env.example` | Settings to copy into `.env` on the server |
 | `setup-server.sh` | One-time server setup: updates, Docker, swap |
-| `backup.sh` | Nightly SQLite backup to S3 |
+| `backup.sh` | Nightly SQLite backup to S3, with a line in `backup.log` for every run |
+| `restore.sh` | Checks a backup on a scratch copy, or puts one back on the live site |
 | `update.sh` | Pulls the newest image and restarts the app when it changed (run by cron) |
 
 The image is built by `.github/workflows/publish-image.yml` on every push to `v2` and published at
@@ -140,17 +141,90 @@ Starting fresh instead: skip steps 1 to 4, run `docker compose up -d`, then
    15 10 * * * $HOME/redlark-web/deploy/lightsail/backup.sh >> $HOME/redlark-web/deploy/lightsail/backup.log 2>&1
    ```
 
+   Every run adds one line to `backup.log`: `backed up redlark-....db.gz (size)` when it worked, or
+   `backup FAILED (exit N) at line N: <command>` when it didn't (the script also exits non-zero).
+   The copy passes SQLite's integrity check before it's uploaded.
+
+5. Get an email if backups stop (optional, free): make an account at [healthchecks.io](https://healthchecks.io),
+   add a check with **Period** 1 day and **Grace** 2 hours, and copy its ping URL into `.env`:
+
+   ```
+   REDLARK_BACKUP_PING_URL=https://hc-ping.com/your-check-uuid
+   ```
+
+   `backup.sh` pings it after each good backup and pings `/fail` when one fails, so you get an email
+   when a backup fails or doesn't run at all (a stopped cron, a full disk, an expired AWS key).
+
+### Checking that backups work
+
+Do this once after setting up, and again every few months. Nothing here touches the live site.
+
+1. **The log:** `tail -n 5 ~/redlark-web/deploy/lightsail/backup.log` should end with a `backed up`
+   line from last night (10:15 UTC). A `backup FAILED` line names the step that failed.
+2. **The bucket:** in the AWS console, open the bucket's `db/` folder and check there's a
+   `redlark-<date>.db.gz` for each recent night. (The backup key can only upload, so it can't list them.)
+3. **A test restore:** try the newest local copy on a scratch database:
+
+   ```bash
+   cd ~/redlark-web/deploy/lightsail
+   ./restore.sh check "$(ls -t backups/redlark-*.db.gz | head -1)"
+   ```
+
+   It prints how many users, songs and sets the backup holds and ends with
+   `The backup checked out and migrated cleanly on a scratch copy.` Check the counts look right.
+
 Attachments are kept in the bucket without the 30-day rule, since each file is sent once. To get
 them back on a new server, with an AWS key that can read the bucket (the backup key can't): `docker run --rm --volumes-from "$(docker compose ps -q app)" -v "$HOME/.aws:/root/.aws:ro" amazon/aws-cli s3 sync "s3://BUCKET-NAME/attachments/" /data/attachments`,
 then `docker compose exec -u 0 app chown -R redlark /data/attachments`.
 
-To restore: download a `.db.gz` into `import/`, `gunzip` it, rename it `redlark.db`, run
-`docker compose stop app`, then section 4's step 3 command with plain `redlark migrate` in place of
-`redlark migrate --adopt-existing` (a backup already has its migration history), and `docker compose up -d`.
+### Restoring
+
+The server keeps the last week of backups in `backups/`. For an older one, download its `.db.gz`
+from the bucket's `db/` folder in the AWS console and copy it into `backups/` (with `scp`, as in section 4).
+
+```bash
+cd ~/redlark-web/deploy/lightsail
+ls -t backups/                                          # pick one
+./restore.sh apply backups/redlark-2026-12-28T101500Z.db.gz
+```
+
+It checks the backup on a scratch copy first, asks you to type `restore`, saves the current database
+to `backups/redlark-before-restore-<time>.db.gz`, puts the backup in place, restarts the app and waits
+for its health check. Anything changed in Redlark after that backup was taken is lost, and the
+`before-restore` copy is how to undo it (`./restore.sh apply backups/redlark-before-restore-....db.gz`).
+Song attachments aren't touched; to copy those back from the bucket, see above.
 
 ## 6. Spending alert
 
 In **Billing and Cost Management**, **Budgets**, create a monthly cost budget of $10 with an email alert.
+
+## 7. Alerts when something breaks
+
+**Uptime:** the app answers `https://redlark.ca/health` (your `REDLARK_HOST`) with `200` and
+`{"status": "ok", ...}` when it and its database work, and `503` when the database can't be read
+or the disk has less than 200 MB free. `docker compose ps` shows the same as `healthy` or `unhealthy`.
+
+To get an email when the site goes down, make a free account at [UptimeRobot](https://uptimerobot.com)
+(or Better Stack), add an **HTTP(s)** monitor for `https://redlark.ca/health` with a 5-minute
+interval, and pick email as the alert contact. It emails again when the site is back.
+
+**Errors:** with no setup, server errors and errors from people's browsers are written to
+`docker compose logs app`. To get an email when one happens, use Sentry's free plan
+(5,000 errors a month, which is plenty here, and repeats of one error are grouped into one alert):
+
+1. Sign up at [sentry.io](https://sentry.io) and create a project with the platform **FastAPI**.
+2. Copy its **DSN** (Settings, Client Keys) into `.env`, then restart:
+
+   ```bash
+   cd ~/redlark-web/deploy/lightsail
+   nano .env        # REDLARK_SENTRY_DSN=https://...ingest.us.sentry.io/...
+   docker compose up -d
+   ```
+
+Reports leave out request bodies, cookies, signed-in user details and local variables, so song lyrics
+and passwords don't go to Sentry; they hold the error, where in the code it happened, and the page
+address. Browser errors go through the server (`/api/client-errors`, limited to a few a minute per
+address), so they use the same DSN.
 
 ## Updating
 

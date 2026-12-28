@@ -224,6 +224,34 @@ def _organize_libraries() -> None:
         engine.dispose()
 
 
+@app.command("backup")
+def backup_cmd(
+    dest: Path = typer.Argument(..., help="Where to write the copy, for example /data/backup.db."),
+) -> None:
+    """Take a consistent copy of the hosted SQLite database (REDLARK_DATABASE_URL) and check it."""
+    from .backup import BackupError, backup_sqlite, sqlite_path
+    from .config import get_settings
+
+    try:
+        backup_sqlite(sqlite_path(get_settings().database_url), dest)
+    except BackupError as exc:
+        typer.echo(f"Backup failed: {exc}", err=True)
+        raise typer.Exit(1)
+    typer.echo(f"Backed up to {dest}")
+
+
+@app.command("check-backup")
+def check_backup_cmd(path: Path = typer.Argument(..., help="A backup .db file (gunzipped).")) -> None:
+    """Check that a backup is a whole Redlark database that can be restored. Exits 1 if it isn't."""
+    from .backup import check_backup
+
+    report = check_backup(path)
+    for line in report.lines():
+        typer.echo(line)
+    if not report.ok:
+        raise typer.Exit(1)
+
+
 @app.command("create-user")
 def create_user_cmd(
     email: str,

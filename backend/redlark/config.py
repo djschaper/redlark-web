@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     attachments_dir: Path | None = None
     attachment_max_mb: int = 50
     attachments_max_total_mb: int = 10240
+    # Error reports (hosted): a Sentry project's DSN turns them on; empty means errors are only logged.
+    sentry_dsn: str = ""
+    sentry_environment: str = "production"
 
     def server_attachments_dir(self) -> Path:
         if self.attachments_dir:
