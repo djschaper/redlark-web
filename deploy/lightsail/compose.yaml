@@ -13,10 +13,19 @@ services:
       REDLARK_ATTACHMENTS_MAX_TOTAL_MB: ${REDLARK_ATTACHMENTS_MAX_TOTAL_MB:-10240}
       REDLARK_COOKIE_SECURE: "true"
       REDLARK_ALLOW_SIGNUP: "false"
+      # Error reports to Sentry: set REDLARK_SENTRY_DSN in .env (empty: errors are only logged).
+      REDLARK_SENTRY_DSN: ${REDLARK_SENTRY_DSN:-}
     volumes:
       - redlark-data:/data
     expose:
       - "8000"
+    # "docker compose ps" shows healthy/unhealthy. /health checks the database and free disk space.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
 
   caddy:
     image: caddy:2

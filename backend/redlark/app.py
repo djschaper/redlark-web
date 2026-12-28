@@ -12,6 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__
 from .config import Settings, get_settings
 from .context import AppContext
+from .monitoring import init_error_reporting
+from .monitoring import router as monitoring_router
 from .render.pdf import PdfUnavailable
 from .storage.attachments import AttachmentError
 
@@ -20,6 +22,7 @@ log = logging.getLogger("redlark")
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    init_error_reporting(settings)
     app = FastAPI(title="Redlark", version=__version__)
     app.state.ctx = AppContext(settings)
 
@@ -31,6 +34,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(attachments.router)
     app.include_router(reports.router)
     app.include_router(sync.router)
+    # /health and /api/client-errors, before the app's catch-all route below.
+    app.include_router(monitoring_router())
 
     @app.exception_handler(PermissionError)
     async def _perm(_: Request, exc: PermissionError):
