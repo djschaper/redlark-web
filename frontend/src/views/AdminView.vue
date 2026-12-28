@@ -170,9 +170,9 @@ async function deleteAccount(u: AdminUser) {
         </p>
 
         <h3>New account</h3>
-        <button v-if="!formOpen" id="admin-new-account" class="btn" @click="formOpen = true">
-          <Icon name="plus" /> New account
-        </button>
+        <div v-if="!formOpen" class="row">
+          <button id="admin-new-account" class="btn" @click="formOpen = true"><Icon name="plus" /> New account</button>
+        </div>
         <div v-else class="admin-form">
           <div class="admin-grid">
             <div class="field">
@@ -247,7 +247,7 @@ async function deleteAccount(u: AdminUser) {
           placeholder="Search by name, email or organization"
           aria-label="Search accounts"
         />
-        <ul class="org-list admin-users">
+        <ul class="admin-list admin-users">
           <li v-for="u in shownUsers" :key="u.id" :class="{ off: u.disabled }">
             <div class="admin-user">
               <div class="admin-user-head">
@@ -256,8 +256,8 @@ async function deleteAccount(u: AdminUser) {
                 <span v-if="u.disabled" class="chip warn">Turned off</span>
                 <span v-if="u.id === app.user?.id" class="chip">You</span>
               </div>
-              <span class="org-people">{{ u.email }}</span>
-              <span class="org-people">
+              <span class="admin-sub">{{ u.email }}</span>
+              <span class="admin-sub">
                 {{ u.orgs.map((o) => `${o.name} (${ROLE_NAMES[o.role]})`).join(', ') || 'No organization' }}
               </span>
               <span class="admin-meta">
@@ -296,14 +296,14 @@ async function deleteAccount(u: AdminUser) {
         <h3>
           Organizations <span class="count">{{ orgs.length }}</span>
         </h3>
-        <ul class="org-list admin-orgs">
+        <ul class="admin-list admin-orgs">
           <li v-for="o in orgs" :key="o.id">
-            <div class="org-item-main">
-              <strong>{{ o.name }}</strong>
-              <span class="org-people">
+            <div class="admin-user">
+              <div class="admin-user-head"><strong>{{ o.name }}</strong></div>
+              <span class="admin-sub">
                 {{ o.members.map((m) => `${m.name || m.email} (${ROLE_NAMES[m.role]})`).join(', ') || 'No members' }}
               </span>
-              <span class="org-people">
+              <span class="admin-sub">
                 Libraries: {{ o.libraries.map((l) => l.name).join(', ') || 'none' }}
               </span>
               <span class="admin-meta">
@@ -359,6 +359,28 @@ async function deleteAccount(u: AdminUser) {
   box-sizing: border-box;
 }
 
+.admin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-list li {
+  display: flex;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-list li:last-child {
+  border-bottom: 0;
+}
+
+.admin-sub {
+  color: var(--text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .admin-user {
   flex: 1;
   min-width: 0;
@@ -388,7 +410,4 @@ async function deleteAccount(u: AdminUser) {
   margin-top: 6px;
 }
 
-.admin-orgs .org-people {
-  white-space: normal;
-}
 </style>
