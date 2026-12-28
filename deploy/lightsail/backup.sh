@@ -48,12 +48,17 @@ docker run --rm \
   -v "$HOME/.aws:/root/.aws:ro" \
   amazon/aws-cli s3 cp "/backups/$file.gz" "s3://$REDLARK_BACKUP_BUCKET/db/$file.gz" --only-show-errors
 
-# Attachments: only new or changed files are sent. Files deleted in Redlark stay in the bucket.
+# Attachments: only new or changed files are sent. With REDLARK_BACKUP_PRUNE=1 (after the bucket
+# steps in README.md section 5), files deleted in Redlark are deleted from attachments/ too; the
+# bucket's versioning keeps them for 30 days, then its lifecycle rule removes them for good.
+# Without it, files deleted in Redlark stay in the bucket.
 if docker compose exec -T app test -d /data/attachments; then
+  prune=()
+  [ "${REDLARK_BACKUP_PRUNE:-}" = "1" ] && prune=(--delete)
   docker run --rm \
     --volumes-from "$(docker compose ps -q app)":ro \
     -v "$HOME/.aws:/root/.aws:ro" \
-    amazon/aws-cli s3 sync /data/attachments "s3://$REDLARK_BACKUP_BUCKET/attachments/" --only-show-errors
+    amazon/aws-cli s3 sync /data/attachments "s3://$REDLARK_BACKUP_BUCKET/attachments/" --only-show-errors "${prune[@]}"
 fi
 
 # Keep a week of copies on the server too.

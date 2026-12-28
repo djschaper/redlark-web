@@ -57,8 +57,10 @@ const mailto = computed(() => `mailto:${LEGAL.contactEmail}`)
         <ul>
           <li><b>Your organization:</b> people in your organization can see your name and email address, and the
             libraries, sets and files you share with them, according to the roles they're given.</li>
-          <li><b>Service providers:</b> companies that host or help run Redlark, such as Amazon Web Services for
-            servers and backups. They store the data for us and may not use it for anything else.</li>
+          <li><b>Service providers:</b> companies that host or help run Redlark: Amazon Web Services for servers
+            and backups, and, if it's turned on, Sentry for error reports. An error report says what went wrong
+            and on which page, without your songs, password or account details. These companies handle the
+            data for us and may not use it for anything else.</li>
           <li><b>When the law requires it:</b> we may disclose information if a valid legal request requires it.</li>
         </ul>
         <p><b>We don't sell, rent or trade your personal information.</b></p>
