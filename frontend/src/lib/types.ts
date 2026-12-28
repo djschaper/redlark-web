@@ -113,6 +113,9 @@ export interface Org {
   id: string
   name: string
   role: OrgRole
+  /** Song file space used across the organization's libraries, and its cap (null: no cap). */
+  storage_used_bytes?: number
+  storage_limit_bytes?: number | null
 }
 
 export interface OrgMember {
@@ -186,6 +189,8 @@ export interface AppInfo {
   mode: 'server' | 'local'
   user: User | null
   allow_signup: boolean
+  /** The server sends email: new accounts confirm their address, and "Forgot password?" works. */
+  email_enabled?: boolean
   display_mode?: 'light' | 'dark'
   theme?: Theme
   default_view?: 'chords' | 'lyrics'

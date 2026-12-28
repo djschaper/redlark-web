@@ -152,8 +152,14 @@ function chordQuery(): string {
 export const api = {
   info: () => request<AppInfo>('GET', '/api/info'),
   login: (email: string, password: string) => request<{ user: AppInfo['user'] }>('POST', '/api/auth/login', { email, password }),
+  /** Signs in right away, or, when the server sends email, answers `verify` and waits for the emailed link. */
   signup: (data: { email: string; password: string; name: string; library_name: string }) =>
-    request<{ user: AppInfo['user'] }>('POST', '/api/auth/signup', data),
+    request<{ user?: AppInfo['user']; verify?: boolean }>('POST', '/api/auth/signup', data),
+  resendVerification: (email: string) => request<void>('POST', '/api/auth/resend-verification', { email }),
+  verifyEmail: (token: string) => request<{ user: AppInfo['user'] }>('POST', '/api/auth/verify-email', { token }),
+  forgotPassword: (email: string) => request<void>('POST', '/api/auth/forgot-password', { email }),
+  resetPassword: (token: string, password: string) =>
+    request<{ user: AppInfo['user'] }>('POST', '/api/auth/reset-password', { token, password }),
   logout: () => request<void>('POST', '/api/auth/logout'),
   updateMe: (data: { name: string }) => request<{ user: AppInfo['user'] }>('PATCH', '/api/auth/me', data),
 

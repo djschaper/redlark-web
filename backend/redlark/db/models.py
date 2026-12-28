@@ -31,6 +31,9 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     # Set when a site admin turns the account off: it can't sign in, and its sessions end.
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    # When the person confirmed their email address. NULL only for an account made by sign-up while
+    # email is set up, until its owner opens the confirmation link (it can't sign in until then).
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     memberships: Mapped[list[Membership]] = relationship(back_populates="user", cascade="all, delete-orphan")
     org_memberships: Mapped[list[OrgMember]] = relationship(back_populates="user", cascade="all, delete-orphan")
@@ -42,6 +45,20 @@ class UserSession(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class EmailToken(Base):
+    """A single-use link sent by email: confirm an account ("verify") or reset a password ("reset").
+    Only a hash of the token is kept, so the table alone can't be used to open the links."""
+
+    __tablename__ = "email_tokens"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Library(Base):
@@ -157,6 +174,8 @@ class Organization(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     name: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    # Song file space for this organization in MB, if not the server's default (0 = no cap).
+    storage_limit_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     members: Mapped[list[OrgMember]] = relationship(back_populates="org", cascade="all, delete-orphan")
 

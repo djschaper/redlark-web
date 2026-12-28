@@ -95,6 +95,8 @@ redlark migrate      # Postgres schema (Alembic)
 redlark create-user EMAIL --library "Church name" [--org "Org name"] [--admin]
 redlark set-admin EMAIL [--remove]   # site admin: sees every library and the Admin page
 redlark delete-user EMAIL [--yes]   # also deletes organizations it's the only member of
+redlark set-password EMAIL                          # reset a password by hand (when email isn't set up)
+redlark set-org-storage "Org name or id" MB|0|default   # one organization's song file space
 redlark upload-library OPENSONG_FOLDER LIBRARY_ID   # bulk copy into a hosted library
 ```
 
@@ -136,6 +138,28 @@ installs the app in Chromium, stops the server and checks that sets and songs st
 | `COOKIE_SECURE` | `false` | set `true` behind HTTPS |
 | `SESSION_DAYS` | `30` | |
 | `PDF_BROWSER_CHANNEL` | *(auto)* | `chromium`, `msedge` or `chrome` |
+| `ATTACHMENT_MAX_MB` | `50` | largest song file (audio or PDF) |
+| `ATTACHMENTS_MAX_TOTAL_MB` | `10240` | all song files on the server |
+| `ORG_STORAGE_MB` | `2048` | song file space for each organization (`0` = no cap); change one with `redlark set-org-storage` |
+| `RATE_LIMITS` | `true` | slow down repeated sign-ups, failed log-ins and email requests from one address or email |
+| `SIGNUP_LIMIT_PER_HOUR` | `10` | sign-ups from one address per hour |
+| `PUBLIC_URL` | | the site's address, e.g. `https://redlark.ca`, for links in emails |
+| `MAIL_FROM` | | sender, e.g. `Redlark <no-reply@redlark.ca>` |
+| `SMTP_HOST` | | e.g. `email-smtp.us-west-2.amazonaws.com` (Amazon SES) |
+| `SMTP_PORT` | `587` | |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | | SMTP credentials (SES: from **SMTP settings**, not your AWS keys) |
+| `SMTP_SECURITY` | `starttls` | `starttls`, `ssl` (port 465) or `none` |
+| `MAIL_BACKEND` | `smtp` | `console` writes emails to the log instead of sending (for trying it out) |
+
+**Email.** With `PUBLIC_URL`, `MAIL_FROM` and `SMTP_HOST` set, new sign-ups confirm their email
+address before they can log in (accounts made by an owner or with `create-user` don't need to), and
+the log-in page offers **Forgot password?**. Links work once; confirmation links last 48 hours and
+reset links 1 hour. Without email, sign-up signs in right away and passwords are reset with
+`redlark set-password`, as before.
+
+**Rate limits** are counted in the app process (one uvicorn worker), by the address uvicorn gets
+from `--proxy-headers`. Behind Caddy that is the visitor's address; Caddy replaces any
+`X-Forwarded-For` a visitor sends. Only failed log-ins count against the log-in limit.
 
 On first start the desktop app picks up the OpenSong folder and dark-mode setting from Redlark v1.
 

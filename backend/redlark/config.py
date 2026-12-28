@@ -46,6 +46,34 @@ class Settings(BaseSettings):
     sentry_dsn: str = ""
     sentry_environment: str = "production"
 
+    # Hosted: how much song file space each organization gets, in MB (0 = no cap). One organization
+    # can be given a different amount with `redlark set-org-storage`.
+    org_storage_mb: int = 2048
+
+    # Hosted: slow down repeated sign-ups, sign-in attempts and email requests from one address.
+    # The client address comes from uvicorn's --proxy-headers (Caddy's X-Forwarded-For).
+    rate_limits: bool = True
+    signup_limit_per_hour: int = 10
+
+    # Outgoing email (hosted), for confirming new accounts and resetting passwords. Email is on when
+    # public_url, mail_from and smtp_host are set (or mail_backend is "console", which only logs
+    # each email, for trying it out). With email off, the app works as before: no confirmation step,
+    # and passwords are reset with `redlark set-password`.
+    public_url: str = ""  # e.g. https://redlark.ca, used for the links in emails
+    mail_from: str = ""  # e.g. Redlark <no-reply@redlark.ca>
+    mail_backend: Literal["smtp", "console"] = "smtp"
+    smtp_host: str = ""  # Amazon SES: email-smtp.<region>.amazonaws.com
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+
+    @property
+    def email_enabled(self) -> bool:
+        if self.mode != "server" or not self.public_url or not self.mail_from:
+            return False
+        return self.mail_backend == "console" or bool(self.smtp_host)
+
     def server_attachments_dir(self) -> Path:
         if self.attachments_dir:
             return Path(self.attachments_dir)

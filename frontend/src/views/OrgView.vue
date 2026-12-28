@@ -3,6 +3,7 @@
 import { computed, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import { api } from '../lib/api'
+import { formatBytes } from '../lib/offline'
 import type { Org, OrgMember, OrgRole, Person, Team } from '../lib/types'
 import { useAppStore } from '../stores/app'
 
@@ -12,6 +13,18 @@ const orgId = ref('')
 const org = computed(() => orgs.value.find((o) => o.id === orgId.value) ?? null)
 const isAdmin = computed(() => org.value?.role === 'admin' || org.value?.role === 'owner')
 const isOwner = computed(() => org.value?.role === 'owner')
+// Song files (audio and PDFs) across the organization's libraries, against its cap if it has one.
+const storage = computed(() => {
+  const o = org.value
+  if (!o || o.storage_used_bytes === undefined) return null
+  const used = o.storage_used_bytes
+  const limit = o.storage_limit_bytes ?? null
+  const usedText = used ? formatBytes(used) : '0 MB'
+  return {
+    text: limit ? `${usedText} of ${formatBytes(limit)} used` : `${usedText} used`,
+    percent: limit ? Math.min(100, Math.round((used / limit) * 100)) : null,
+  }
+})
 
 const teams = ref<Team[]>([])
 const people = ref<Person[]>([])
@@ -155,6 +168,12 @@ function removeMember(m: OrgMember) {
             <option v-for="o in orgs" :key="o.id" :value="o.id">{{ o.name }}</option>
           </select>
         </h2>
+        <p v-if="storage" class="org-storage muted">
+          <span>Song files: {{ storage.text }}</span>
+          <span v-if="storage.percent !== null" class="org-storage-bar" role="meter" :aria-valuenow="storage.percent" aria-valuemin="0" aria-valuemax="100" aria-label="Song file space used">
+            <span :style="{ width: storage.percent + '%' }" :class="{ full: storage.percent >= 90 }"></span>
+          </span>
+        </p>
 
         <h3>Teams</h3>
         <p class="muted">A team is a group that plays together. Pick one on a set, then change who's on it for that week.</p>
@@ -249,6 +268,33 @@ function removeMember(m: OrgMember) {
 </template>
 
 <style>
+.org-storage {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: -4px 0 8px;
+}
+
+.org-storage-bar {
+  flex: 0 1 160px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.org-storage-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.org-storage-bar span.full {
+  background: var(--danger);
+}
+
 .org-list {
   list-style: none;
   margin: 0 0 10px;

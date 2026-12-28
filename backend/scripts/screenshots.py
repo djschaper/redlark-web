@@ -145,6 +145,8 @@ COLORS = (
     "backend/redlark/render/html_export.py",
 )
 SETTINGS_PAGE = ("frontend/src/views/SettingsView.vue",)
+# Log in, sign up, "Forgot password?" and the pages opened from emailed links (shown with email on).
+LOGIN_PAGE = ("frontend/src/views/LoginView.vue",)
 TEAMS_PAGE = ("frontend/src/views/OrgView.vue",)
 LIBRARY_PAGE = ("frontend/src/views/LibraryView.vue", "frontend/src/components/LibrarySelect.vue")
 SEARCH = (
@@ -238,6 +240,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "whatsnew": WHATS_NEW,
     "feedback": FEEDBACK,
     "admin": ADMIN_PAGE,
+    "login": LOGIN_PAGE,
 }
 
 
@@ -495,6 +498,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             )
             ctx = browser.new_context(**ctx_opts)
             page = ctx.new_page()
+            if want("login"):
+                account_pages(ctx, page, base, label, mobile, snap)
             page.goto(f"{base}/login")
             page.get_by_label("Email").fill(EMAIL)
             page.get_by_label("Password").fill(PASSWORD)
@@ -614,6 +619,66 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             ctx.close()
         browser.close()
     return shots
+
+
+def account_pages(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
+    """Log in, sign-up and password reset as they look when the server sends email. The sample server
+    sends none, so the answers that depend on email are stood in for here."""
+
+    def info(route) -> None:
+        data = route.fetch().json()
+        route.fulfill(json={**data, "email_enabled": True, "allow_signup": True})
+
+    def answer(status: int, body: dict):
+        return lambda route: route.fulfill(status=status, json=body)
+
+    ctx.route("**/api/info", info)
+    try:
+        card = page.locator(".login-card")
+        page.goto(f"{base}/login")
+        card.wait_for()
+        snap(card, f"{label}-login.png", f"Log in, with Forgot password? when email is set up ({label})")
+
+        page.get_by_role("button", name="Create an account").click()
+        page.get_by_label("Email").fill("pat@example.org")
+        page.get_by_label("Password").fill("a good password")
+        ctx.route("**/api/auth/signup", answer(202, {"verify": True, "email": "pat@example.org"}))
+        page.get_by_role("button", name="Create account").click()
+        page.get_by_text("Check your email").wait_for()
+        snap(card, f"{label}-signup-check-email.png", f"After signing up: confirm your email first ({label})")
+        if mobile:
+            return
+
+        ctx.route(
+            "**/api/auth/login",
+            answer(403, {"detail": "Please confirm your email address first. Open the link in the email we sent you."}),
+        )
+        page.goto(f"{base}/login")
+        page.get_by_label("Email").fill("pat@example.org")
+        page.get_by_label("Password").fill("a good password")
+        page.get_by_role("button", name="Log in").click()
+        page.get_by_role("button", name="Send the confirmation email again").wait_for()
+        snap(card, f"{label}-login-unconfirmed.png", "Logging in before confirming: send the email again")
+        ctx.unroute("**/api/auth/login")
+
+        page.goto(f"{base}/login")
+        page.get_by_role("button", name="Forgot password?").click()
+        page.get_by_label("Email").fill("pat@example.org")
+        snap(card, f"{label}-forgot-password.png", "Forgot password? asks for the account's email")
+        ctx.route("**/api/auth/forgot-password", answer(202, {"ok": True}))
+        page.get_by_role("button", name="Send reset link").click()
+        page.get_by_text("Check your email").wait_for()
+        snap(card, f"{label}-forgot-password-sent.png", "After asking for a reset link")
+
+        page.goto(f"{base}/reset-password?token=sample")
+        page.get_by_label("New password").wait_for()
+        snap(card, f"{label}-reset-password.png", "Choosing a new password from the emailed link")
+
+        page.goto(f"{base}/verify-email?token=used")
+        page.get_by_role("button", name="Go to log in").wait_for()
+        snap(card, f"{label}-verify-expired.png", "A confirmation link that expired or was already used")
+    finally:
+        ctx.unroute_all()
 
 
 IMPORT_COUNT = 30

@@ -355,6 +355,40 @@ def set_password_cmd(
     typer.echo(f"Password updated for {email}")
 
 
+@app.command("set-org-storage")
+def set_org_storage_cmd(
+    org: str = typer.Argument(..., help="Organization name or id."),
+    mb: str = typer.Argument(..., help="Song file space in MB, 0 for no cap, or 'default' for the server's default."),
+) -> None:
+    """Give one organization more (or less) space for song files than REDLARK_ORG_STORAGE_MB."""
+    from sqlalchemy import or_, select
+
+    from .config import get_settings
+    from .db.models import Organization
+    from .db.session import make_engine, make_sessionmaker
+    from .orgs import storage_limit_bytes, storage_used_bytes
+
+    settings = get_settings()
+    sessions = make_sessionmaker(make_engine(settings.database_url))
+    with sessions() as db:
+        found = db.scalars(select(Organization).where(or_(Organization.id == org, Organization.name == org))).all()
+        if len(found) != 1:
+            raise typer.BadParameter(f"{len(found)} organizations match {org!r}; use its id")
+        row = found[0]
+        if mb.strip().lower() == "default":
+            row.storage_limit_mb = None
+        else:
+            try:
+                row.storage_limit_mb = max(0, int(mb))
+            except ValueError:
+                raise typer.BadParameter("Give a number of MB, 0, or 'default'")
+        db.commit()
+        limit = storage_limit_bytes(row, settings.org_storage_mb)
+        used = storage_used_bytes(db, row.id) // (1024 * 1024)
+    cap = "no cap" if limit is None else f"{limit // (1024 * 1024)} MB"
+    typer.echo(f"{row.name}: {cap} for song files ({used} MB used)")
+
+
 @app.command("upload-library")
 def upload_library(
     source: Path = typer.Argument(..., help="OpenSong folder to copy into an online library."),
