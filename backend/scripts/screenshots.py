@@ -77,6 +77,10 @@ MEMBERS = [
     ("riley@example.org", "Riley Chen", "viewer"),
 ]
 GUESTS = ["Guest drummer", "Morgan (sound)"]
+SAMPLE_FEEDBACK = [
+    ("sam@example.org", "bug", "The capo picker closed when I scrolled the song on my phone."),
+    ("jordan@example.org", "question", "Can a viewer see sets from other libraries in our church?"),
+]
 # Made-up CCLI numbers for the song usage report picture; the last two songs are left without one.
 SAMPLE_CCLI = ["1000001", "1000002", "1000003"]
 REPORT_RANGE = ("2026-12-01", "2027-01-31")
@@ -195,6 +199,15 @@ LONG_SET_TITLES = {
 }
 # Full screen's list of the set's songs, opened by its button and by a swipe in from the left edge.
 SET_DRAWER = ("frontend/src/components/SetDrawer.vue", "frontend/src/lib/edgeSwipe.ts")
+# What's new: the dot on the menu for changes not seen yet, and the page (from CHANGELOG.md).
+WHATS_NEW = ("CHANGELOG.md", "frontend/src/views/WhatsNewView.vue", "frontend/src/lib/whatsNew.ts")
+# Send feedback from the menu, and the site admins' Feedback inbox.
+FEEDBACK = (
+    "frontend/src/components/FeedbackDialog.vue",
+    "frontend/src/views/FeedbackView.vue",
+    "frontend/src/lib/feedback.ts",
+    "backend/redlark/api/feedback.py",
+)
 
 # Each group of pictures by name, with the files it shows. "song" is the standard layout and Fit;
 # "fit" is Fit alone, picked only by name, for a change that leaves the standard layout as it was.
@@ -218,6 +231,8 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "library": LIBRARY_PAGE,
     "libraries": LIBRARIES_PAGE,
     "reports": REPORTS_PAGE,
+    "whatsnew": WHATS_NEW,
+    "feedback": FEEDBACK,
 }
 
 
@@ -334,6 +349,11 @@ def seed(base: str) -> None:
                 json={"email": email, "name": name, "role": role, "password": PASSWORD},
             )
         )
+    # Feedback from two of them, for the admins' Feedback inbox.
+    for email, kind, message in SAMPLE_FEEDBACK:
+        member = httpx.Client(base_url=base, timeout=30)
+        _ok(member.post("/api/auth/login", json={"email": email, "password": PASSWORD}))
+        _ok(member.post("/api/feedback", json={"kind": kind, "message": message, "page": "/sets", "app_version": "2.0.0a1"}))
     # A second library, so the pictures show the library picker on the pages that have one.
     youth = _ok(c.post("/api/libraries", json={"name": "Youth ministry", "org_id": org_id or ""}))
     for title, author, key, lyrics, tags in YOUTH_SONGS:
@@ -367,6 +387,14 @@ def seed(base: str) -> None:
     # This week: the Sunday band, without Jordan, plus Morgan on sound.
     roster = [people[n] for n in ("Alex Rivera", "Sam Lee", "Guest drummer", "Morgan (sound)")]
     _ok(c.put(f"/api/libraries/{lib_id}/sets/{set_id}/roster", json={"team_id": sunday["id"], "person_ids": roster}))
+
+
+def make_admin(db_path: Path, email: str) -> None:
+    """A site admin, to picture the Feedback inbox (sign-up can't make one)."""
+    import sqlite3
+
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("UPDATE users SET is_admin = 1 WHERE email = ?", (email,))
 
 
 def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
@@ -406,6 +434,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             page.get_by_label("Password").fill(PASSWORD)
             page.keyboard.press("Enter")
             page.wait_for_url(lambda u: "/login" not in u)
+            # What's new has been opened, so the menu's dot stays out of every other picture.
+            page.evaluate(f"localStorage.setItem('{WHATS_NEW_SEEN}', '999999')")
 
             if want("header"):
                 header_menu(page, base, label, mobile, snap)
@@ -495,6 +525,10 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
 
             if want("libraries"):
                 libraries_page(page, base, label, mobile, snap)
+            if want("whatsnew"):
+                whats_new(page, base, label, mobile, snap)
+            if want("feedback"):
+                feedback(page, base, label, mobile, snap)
 
             if not want("reports"):
                 ctx.close()
@@ -576,6 +610,77 @@ def storage_folder(page, label: str, snap) -> None:
     page.once("dialog", lambda d: d.accept())
     box.get_by_role("button", name="Use browser storage").click()
     box.get_by_role("button", name="Choose a folder").wait_for()
+
+
+WHATS_NEW_SEEN = "redlark.whatsNewSeen"
+
+
+def changelog_count() -> int:
+    """How many changes CHANGELOG.md lists (as frontend/src/lib/whatsNew.ts counts them)."""
+    text = (Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text()
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    count, in_day = 0, False
+    for line in text.splitlines():
+        if re.match(r"##\s+\d{4}-\d{2}-\d{2}", line):
+            in_day = True
+        elif in_day and re.match(r"[-*]\s+", line):
+            count += 1
+    return count
+
+
+def open_menu(page, mobile: bool) -> None:
+    """The top bar's menu (the avatar), by hovering on a computer and tapping on a phone."""
+    if mobile:
+        # A tap also counts as the pointer arriving, which opens the menu, so the tap itself can close it again.
+        page.locator("#profile-icon").tap()
+        page.wait_for_timeout(300)
+        if not page.locator("#profile.open").count():
+            page.locator("#profile-icon").dispatch_event("mouseenter")
+    else:
+        page.locator("#profile-icon").hover()
+    page.locator("#profile.open #profile-menu-options").wait_for()
+
+
+def whats_new(page, base: str, label: str, mobile: bool, snap) -> None:
+    """The dot on the menu while What's new has changes not seen yet, then the page itself with the two
+    newest labeled New (as for someone who last opened it two changes ago)."""
+    page.goto(f"{base}/")
+    page.evaluate(f"localStorage.setItem('{WHATS_NEW_SEEN}', '{max(0, changelog_count() - 2)}')")
+    page.reload()
+    page.locator("#profile-icon .news-dot").wait_for()
+    if not mobile:
+        snap(page.locator("#header"), f"{label}-news-dot.png", "A dot on the menu when there's something new (desktop)")
+    open_menu(page, mobile)
+    snap(
+        page if mobile else page.locator("#profile-menu-options"),
+        f"{label}-menu-whats-new.png",
+        f"The menu with What's new and Send feedback ({label})",
+    )
+    page.goto(f"{base}/whats-new")
+    page.locator(".whats-new-day").first.wait_for()
+    snap(page, f"{label}-whats-new.png", f"What's new, the changes since last time labeled New ({label})")
+    page.evaluate(f"localStorage.setItem('{WHATS_NEW_SEEN}', '999999')")
+
+
+def feedback(page, base: str, label: str, mobile: bool, snap) -> None:
+    """Send feedback, opened from the menu and filled in, then the site admins' Feedback inbox."""
+    page.goto(f"{base}/")
+    page.locator("#header").wait_for()
+    open_menu(page, mobile)
+    page.locator("#feedback-button").click()
+    dialog = page.locator(".feedback-dialog")
+    dialog.wait_for()
+    dialog.get_by_role("button", name="An idea", exact=True).click()
+    dialog.locator("textarea").fill("It would help to see who led each song the last time we used it.")
+    snap(page, f"{label}-feedback-form.png", f"Send feedback, from the menu on any page ({label})")
+    if not mobile:
+        dialog.get_by_role("button", name="Send", exact=True).click()
+        dialog.get_by_text("Thanks").wait_for()
+        snap(dialog, f"{label}-feedback-sent.png", "After sending feedback (desktop)")
+    page.keyboard.press("Escape")
+    page.goto(f"{base}/feedback")
+    page.locator(".feedback-item").first.wait_for()
+    snap(page, f"{label}-feedback-inbox.png", f"Feedback inbox for site admins, newest first ({label})")
 
 
 def header_menu(page, base: str, label: str, mobile: bool, snap) -> None:
@@ -1276,10 +1381,13 @@ def main() -> None:
         proc, base = start_server(Path(tmp))
         try:
             seed(base)
+            want = screen_filter(changed, named)
+            if want("feedback"):
+                make_admin(Path(tmp) / "screens.db", EMAIL)
             if opts.seed_only:
                 print(f"Seeded {base}")
                 return
-            shots = capture(base, out, screen_filter(changed, named))
+            shots = capture(base, out, want)
         finally:
             proc.terminate()
             proc.wait(timeout=10)

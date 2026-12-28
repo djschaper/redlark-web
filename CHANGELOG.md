@@ -1,0 +1,68 @@
+# What's new in Redlark
+
+<!--
+This file is the app's What's new page (Menu > What's new). Add each change people will notice
+at the top, under today's date, in plain words for worship leaders:
+
+## 2027-01-04
+- **Short title.** One or two sentences on what changed and where to find it.
+
+Newest date first, one "## YYYY-MM-DD" heading per day, one "- " line per change (a long line
+can continue on the next line, indented). The bold title comes first. Anything inside these
+comment markers is left out of the page. Adding a line puts a dot on the menu for everyone who
+hasn't opened What's new since.
+-->
+
+## 2026-12-28
+- **What's new and Send feedback.** This page lists what has changed in Redlark, and the menu shows a
+  dot when there's something you haven't seen. Send feedback, also in the menu, lets you report a
+  problem or share an idea from wherever you are in the app.
+- **Keep your files in a folder you choose.** In the installed app on a computer or Android phone
+  (Chrome or Edge), Libraries > This device > Choose a folder keeps each library as ordinary song and
+  set files in that folder. They still open with no signal.
+- **A tidier song list on computers.** The blue dot for songs used in a recent set now sits at the
+  end of the row, and the + takes its place when you point at a song.
+
+## 2026-12-27
+- **One-row song toolbar and a capo picker.** Key, capo, time and tempo sit in one row above the song.
+  Tap the capo to pick a fret, and the chord shapes to play with the capo show in their own color.
+- **Your set opens again after a refresh.** The set you had open comes back when you refresh the page
+  or reopen Redlark.
+- **A to Z bar beside the song list.** Tap a letter to jump through a long song list.
+- **The set's songs in full screen.** In full screen, the list button at the top left, or a swipe in
+  from the left edge, shows the set's songs so you can jump to any of them.
+- **More fits on a phone.** Song and set rows take less room on phones, and a song's place in the set
+  stays on one line beside a long title.
+
+## 2026-12-26
+- **Sets with songs from any library.** Pick All libraries in the Songs panel to build a set from the
+  songs in all your libraries, without copying them.
+- **Search by name, artist or tag.** The sliders button in the search box narrows the search, and All
+  libraries searches every library you have.
+- **A date for each set.** Pick a set's date, and its name starts as that date. You can rename the set
+  and keep the date.
+- **Unsaved sets stay put.** A set you're still building, and its date, stay through a page refresh.
+- **Import and export on the Libraries page.** A big import lists its songs in a box that scrolls.
+- **Just the chart in the song preview.** The song starts right under the toolbar, with tempo, time and
+  capo shown as small icons.
+
+## 2026-12-25
+- **Color themes.** Settings > Colors has eight themes, or pick your own colors. Chords can follow the
+  theme, match the lyrics or use a color you choose, and printouts can keep them black.
+- **Change your name.** Settings > Your account changes the name others see on teams and set rosters.
+- **Fit keeps the title full size.** Fit now shrinks only the lyrics and chords.
+
+## 2026-12-24
+- **A fresh look.** Redlark has a cleaner design, and dark mode follows your device unless you pick
+  Light or Dark in Settings.
+- **Recordings and sheet music on songs.** Add audio files and PDF charts to a song, and play or open
+  them from the song.
+- **Song tags.** Tag songs, for example Hymn or Upbeat, with suggestions as you type.
+- **Teams and set rosters.** Make teams like "Sunday band" on the Teams page, then pick who plays each
+  set.
+- **Install Redlark and use it offline.** Add Redlark to your home screen, and your songs, sets and
+  sheet music open with no signal. The Libraries page sets what each device keeps.
+- **Song usage report.** The Reports page shows how often each song was used over the dates you pick.
+- **Swipe between songs.** Swipe left or right on a song to move through the set.
+- **Fit the whole song on screen.** The Fit button sizes a song so all of it shows at once.
+- **Chords in color.** Chords show in the theme color, and Settings > Chord color changes it.

@@ -52,6 +52,10 @@ import mobileScreen from '@fortawesome/fontawesome-free/svgs/solid/mobile-screen
 import arrowUpFromBracket from '@fortawesome/fontawesome-free/svgs/solid/arrow-up-from-bracket.svg?raw'
 import squarePlus from '@fortawesome/fontawesome-free/svgs/regular/square-plus.svg?raw'
 import calendar from '@fortawesome/fontawesome-free/svgs/regular/calendar.svg?raw'
+import check from '@fortawesome/fontawesome-free/svgs/solid/check.svg?raw'
+import comment from '@fortawesome/fontawesome-free/svgs/regular/comment.svg?raw'
+import bullhorn from '@fortawesome/fontawesome-free/svgs/solid/bullhorn.svg?raw'
+import inbox from '@fortawesome/fontawesome-free/svgs/solid/inbox.svg?raw'
 import { computed } from 'vue'
 
 // Drawn for Redlark (Font Awesome Free has neither): a metronome for tempo, and a clip-on (trigger) capo seen from the side.
@@ -87,6 +91,7 @@ const ICONS = {
   headphones, paperclip, bookOpen, fileAudio, arrowUp, arrowDown,
   tag, tags,
   cloudArrowDown, mobileScreen, arrowUpFromBracket, squarePlus, calendar,
+  check, comment, bullhorn, inbox,
   metronome, capo, fit, ellipsis,
 } as const
 

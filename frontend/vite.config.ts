@@ -52,6 +52,8 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: {
+    // The What's new page reads CHANGELOG.md from the top of the repository.
+    fs: { allow: ['..'] },
     proxy: {
       '/api': 'http://127.0.0.1:8000',
     },

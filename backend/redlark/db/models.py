@@ -230,3 +230,27 @@ class SetRosterMember(Base):
     set_id: Mapped[str] = mapped_column(ForeignKey("sets.id", ondelete="CASCADE"), index=True)
     person_id: Mapped[str] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"), index=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# ---------------------------------------------------------------- feedback
+
+FEEDBACK_KINDS = ("bug", "idea", "question", "other")
+
+
+class Feedback(Base):
+    """A message sent from the app's Send feedback form. Site admins read them on the Feedback page.
+    It goes with its sender's account: deleting the account deletes what they sent."""
+
+    __tablename__ = "feedback"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="other")
+    message: Mapped[str] = mapped_column(Text)
+    # Where in the app it was sent from, which version, and the browser, to help reproduce a bug.
+    page: Mapped[str] = mapped_column(String(500), default="")
+    app_version: Mapped[str] = mapped_column(String(64), default="")
+    user_agent: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped[User] = relationship()

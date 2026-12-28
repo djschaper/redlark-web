@@ -253,6 +253,8 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
         page.get_by_label("Password").fill(PASSWORD)
         page.keyboard.press("Enter")
         page.wait_for_url(lambda u: "/login" not in u)
+        # What's new has been opened, so the menu's dot stays out of the pictures.
+        page.evaluate("localStorage.setItem('redlark.whatsNewSeen', '999999')")
         # The service worker is installed and in charge of the page, and the library is saved.
         wait_until(
             page,

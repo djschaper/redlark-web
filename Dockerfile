@@ -7,6 +7,7 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 COPY shared/ /src/shared/
+COPY CHANGELOG.md /src/
 RUN npm run build   # writes /src/backend/redlark/static
 
 # ---- app ------------------------------------------------------------------
