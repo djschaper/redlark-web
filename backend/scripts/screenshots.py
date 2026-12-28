@@ -183,6 +183,8 @@ ALPHABET = (
     "frontend/src/lib/alphabet.ts",
     "frontend/src/components/SongList.vue",
 )
+# The right end of each song row in the song list: the recent-set dot, and the + on hover.
+ROW_END = ("frontend/src/components/SongList.vue",)
 # The bar above a set's song (position in the set and the title), with short and long titles.
 SET_NAV = ("frontend/src/components/PreviewPanel.vue",)
 # Titles long enough to fill that bar on a phone, given to the set's songs in those pictures only.
@@ -200,6 +202,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "set": SET_VIEW,
     "search": SEARCH,
     "alphabet": ALPHABET,
+    "rowend": ROW_END,
     "mixed": MIXED_SET,
     "unsaved": UNSAVED_SET,
     "lastset": LAST_SET,
@@ -427,6 +430,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 advanced_search(page, base, label, mobile, snap)
             if want("alphabet"):
                 alphabet_bar(ctx, page, base, label, mobile, snap)
+            if want("rowend"):
+                song_row_ends(ctx, page, base, label, mobile, snap)
             if want("mixed"):
                 # A different Youth ministry song on each, since the first run copies its song in.
                 song, day = (
@@ -734,6 +739,44 @@ def alphabet_bar(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
             f'Sliding along the bar to "S": the list jumps to the S songs ({label})',
         )
         page.mouse.up()
+    finally:
+        ctx.unroute(pattern, serve)
+
+
+def song_row_ends(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
+    """The song list with recent-set dots at each row's right end. On a computer, also a row under
+    the mouse, where the + takes the dot's place."""
+    lib_id = page.request.get(f"{base}/api/libraries").json()[0]["id"]
+    songs = page.request.get(f"{base}/api/libraries/{lib_id}/songs").json()
+    # Every other song was in a recent set, the newer ones with a stronger dot.
+    rows = []
+    for i, s in enumerate(sorted(songs, key=lambda s: s["title"].lower())):
+        recency = (1.0, 0.0, 0.6, 0.0, 0.3)[i % 5]
+        rows.append({**s, "recency": recency, "last_set": "2026-12-20" if recency else None})
+    pattern = re.compile(r".*/api/libraries/[^/]+/songs(\?.*)?$")
+
+    def serve(route) -> None:
+        if route.request.method == "GET":
+            route.fulfill(json=rows)
+        else:
+            route.fallback()
+
+    ctx.route(pattern, serve)
+    try:
+        page.goto(f"{base}/")
+        page.locator("#song-list .song .recent").first.wait_for()
+        target = page if mobile else page.locator("#songs")
+        snap(
+            target,
+            f"{label}-song-row-ends.png",
+            f"Song list: the recent-set dot sits at the right end of each row ({label})",
+        )
+        if not mobile:
+            row = page.locator("#song-list li.song").filter(has=page.locator(".recent")).first
+            row.hover()
+            row.locator("button.add").wait_for(state="visible")
+            snap(target, f"{label}-song-row-hover.png", "A row under the mouse: the + takes the dot's place")
+            page.mouse.move(0, 0)
     finally:
         ctx.unroute(pattern, serve)
 
