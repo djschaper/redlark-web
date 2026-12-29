@@ -56,8 +56,14 @@ def build_document(
     }
     if chord_colors:
         data["chord_color"], data["chord_color_dark"] = chord_colors
-    # Escape "</" so song text can never close the script tag.
-    blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    # Escape every "<" (and ">", "&"), so song text can never close the script tag or start a comment
+    # that changes how the page reads. JSON reads \u003c as "<" again.
+    blob = (
+        json.dumps(data, ensure_ascii=False)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
     doc = viewer_template()
     doc = doc.replace("<title>Redlark</title>", f"<title>{html.escape(title)}</title>", 1)
     return doc.replace(DATA_MARKER, f'<script id="redlark-data" type="application/json">{blob}</script>', 1)

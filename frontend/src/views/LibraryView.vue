@@ -14,6 +14,8 @@ const memberEmail = ref('')
 const memberRole = ref('editor')
 const memberPassword = ref('')
 const isOwner = computed(() => app.library?.role === 'owner')
+// With email set up, someone new is emailed a link to choose their own password.
+const emailOn = computed(() => !!app.info?.email_enabled)
 
 async function loadMembers() {
   members.value = []
@@ -28,8 +30,14 @@ watch(() => app.libraryId, loadMembers, { immediate: true })
 
 async function addMember() {
   try {
-    await api.addMember(app.libraryId, { email: memberEmail.value, role: memberRole.value, password: memberPassword.value })
+    const email = memberEmail.value.trim()
+    const res = await api.addMember(app.libraryId, {
+      email,
+      role: memberRole.value,
+      password: emailOn.value ? undefined : memberPassword.value,
+    })
     memberEmail.value = memberPassword.value = ''
+    if (res?.invited) app.notify(`Emailed ${email} a link to choose a password`)
     await loadMembers()
   } catch (e) {
     app.fail(e)
@@ -107,9 +115,12 @@ async function newOnlineLibrary() {
             <option value="editor">Editor — edit songs & sets</option>
             <option value="owner">Owner — manage access</option>
           </select>
-          <input v-model="memberPassword" class="text-input" type="text" placeholder="Starting password (new accounts)" />
+          <input v-if="!emailOn" v-model="memberPassword" class="text-input" type="text" placeholder="Starting password (new accounts)" />
           <button class="btn" @click="addMember">Add</button>
         </div>
+        <p v-if="isOwner && emailOn" class="muted member-invite-note">
+          Someone without a Redlark account gets an email with a link to choose their own password.
+        </p>
       </template>
     </div>
   </div>

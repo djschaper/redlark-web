@@ -393,6 +393,9 @@ To update by hand instead: `~/redlark-web/deploy/lightsail/update.sh`.
 
 To stop auto-updates, remove that line with `crontab -e`.
 
+`update.sh` doesn't restart Caddy, so after a change to `Caddyfile` (like the upload size limit
+added on December 29, 2026), run `docker compose restart caddy` once.
+
 ## Custom domain later
 
 1. Buy the domain (Lightsail, Route 53 or any registrar).

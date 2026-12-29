@@ -1,5 +1,9 @@
 # Caddy gets and renews the HTTPS certificate for REDLARK_HOST by itself.
 {$REDLARK_HOST} {
 	encode zstd gzip
+	# Nothing Redlark takes is bigger than a 50 MB attachment, so larger uploads stop here.
+	request_body {
+		max_size 60MB
+	}
 	reverse_proxy app:8000
 }

@@ -231,6 +231,9 @@ WELCOME = (
     "frontend/src/lib/welcome.ts",
     "backend/redlark/welcome.py",
 )
+# Adding someone without an account when email is set up: no starting password, an emailed invite,
+# and the page its link opens to choose their own password.
+INVITE = ("frontend/src/views/LibraryView.vue", "frontend/src/views/OrgView.vue")
 # Forgot password? at an address Amazon SES reported as bouncing, which Redlark no longer emails.
 BLOCKED_EMAIL = ("backend/redlark/suppressions.py",)
 # Addresses on the Admin page's blocked list, as SES bounce and complaint reports would leave them.
@@ -269,6 +272,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "account": ACCOUNT,
     "welcome": WELCOME,
     "blocked": BLOCKED_EMAIL,
+    "invite": INVITE,
 }
 
 
@@ -532,6 +536,29 @@ def welcome_card(ctx, base: str, label: str, mobile: bool, snap) -> None:
     ctx.close()
 
 
+def invite_pages(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
+    """With email set up: adding a member asks for no password, and the invite link's page."""
+
+    def info(route) -> None:
+        data = route.fetch().json()
+        route.fulfill(json={**data, "email_enabled": True})
+
+    ctx.route("**/api/info", info)
+    try:
+        page.goto(f"{base}/library")
+        note = page.locator(".member-invite-note")
+        note.wait_for()
+        snap(page, f"{label}-library-invite.png", f"Adding someone to a library: they get an emailed invite ({label})", full=True)
+        page.goto(f"{base}/org")
+        page.locator(".member-invite-note").wait_for()
+        snap(page, f"{label}-teams-invite.png", f"Adding someone to the organization, with email set up ({label})", full=True)
+        page.goto(f"{base}/reset-password?token=sample&invite=1")
+        page.get_by_text("Choose a password for your Redlark account").wait_for()
+        snap(page.locator(".login-card"), f"{label}-invite-choose-password.png", f"The invite link: choose your own password ({label})")
+    finally:
+        ctx.unroute_all()
+
+
 def blocked_email(ctx, page, base: str, label: str, snap) -> None:
     """Forgot password? for an address SES reported as bouncing: the page says why no email comes."""
     from redlark.suppressions import UNDELIVERABLE
@@ -694,6 +721,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 admin_page(browser.new_context(**ctx_opts), base, label, mobile, snap)
             if want("welcome"):
                 welcome_card(browser.new_context(**ctx_opts), base, label, mobile, snap)
+            if want("invite"):
+                invite_pages(ctx, page, base, label, mobile, snap)
 
             if not want("reports"):
                 ctx.close()

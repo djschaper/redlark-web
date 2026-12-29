@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 
 from ..config import get_settings
 
@@ -18,6 +19,11 @@ PDF_OPTIONS = {
 
 class PdfUnavailable(RuntimeError):
     pass
+
+
+# Each PDF starts a Chromium (a few hundred MB). Two at a time at most, so many exports at once wait
+# their turn instead of running a small server out of memory.
+_rendering = threading.BoundedSemaphore(2)
 
 
 def _launch(p):
@@ -41,7 +47,7 @@ def html_to_pdf(document: str) -> bytes:
     except ImportError as exc:  # pragma: no cover
         raise PdfUnavailable("playwright is not installed") from exc
 
-    with sync_playwright() as p:
+    with _rendering, sync_playwright() as p:
         browser = _launch(p)
         try:
             page = browser.new_page()

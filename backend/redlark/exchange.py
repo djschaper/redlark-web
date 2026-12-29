@@ -381,16 +381,36 @@ def _classify(name: str, content: bytes) -> ImportCandidate | None:
     return None
 
 
+# Limits on what a zip may expand to, so a small zip can't fill the server's memory.
+ZIP_MAX_FILES = 5_000
+ZIP_MAX_FILE_BYTES = 5_000_000
+ZIP_MAX_TOTAL_BYTES = 200_000_000
+
+
+class ImportTooLarge(ValueError):
+    """An upload that would expand to more than Redlark reads in one import."""
+
+
 def read_upload(files: list[tuple[str, bytes]]) -> list[ImportCandidate]:
     """Expand zips and classify every file as an OpenSong song/set or a ChordPro song."""
     out: list[ImportCandidate] = []
     for name, content in files:
         if name.lower().endswith(".zip"):
             with zipfile.ZipFile(io.BytesIO(content)) as zf:
-                for info in zf.infolist():
-                    if info.is_dir() or info.file_size > 5_000_000:
+                entries = [i for i in zf.infolist() if not i.is_dir() and i.file_size <= ZIP_MAX_FILE_BYTES]
+                if len(entries) > ZIP_MAX_FILES:
+                    raise ImportTooLarge(f"That zip has more than {ZIP_MAX_FILES} files. Import it in smaller parts.")
+                read = 0
+                for info in entries:
+                    # file_size is what the zip says; count what really comes out, in case it lies.
+                    with zf.open(info) as fh:
+                        data = fh.read(ZIP_MAX_FILE_BYTES + 1)
+                    if len(data) > ZIP_MAX_FILE_BYTES:
                         continue
-                    cand = _classify(info.filename, zf.read(info))
+                    read += len(data)
+                    if read > ZIP_MAX_TOTAL_BYTES:
+                        raise ImportTooLarge("That zip expands to more than 200 MB. Import it in smaller parts.")
+                    cand = _classify(info.filename, data)
                     if cand:
                         out.append(cand)
         else:

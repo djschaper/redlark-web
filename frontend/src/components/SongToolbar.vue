@@ -5,6 +5,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { CAPO_POSITIONS, capoChord, capoChords } from '../lib/capo'
 import { keyOptions } from '../lib/chords'
 import type { ExportFormat, ViewMode } from '../lib/types'
+import { webLink } from '../lib/webLink'
 import Icon, { type IconName } from './Icon.vue'
 
 const props = withDefaults(
@@ -44,6 +45,9 @@ const props = withDefaults(
     capo: 0,
   },
 )
+
+// The song's YouTube link only when it's an ordinary web address (lib/webLink.ts).
+const safeYoutubeUrl = computed(() => webLink(props.youtubeUrl))
 
 const emit = defineEmits<{
   'update:songKey': [key: string]
@@ -258,7 +262,7 @@ onBeforeUnmount(() => listen(false))
       <div class="toolbar-end">
         <template v-if="!fullscreen">
           <div class="actions-inline">
-            <a v-if="youtubeUrl" class="control-btn" :href="youtubeUrl" target="_blank" rel="noopener" title="YouTube" aria-label="YouTube">
+            <a v-if="safeYoutubeUrl" class="control-btn" :href="safeYoutubeUrl" target="_blank" rel="noopener" title="YouTube" aria-label="YouTube">
               <Icon name="youtube" />
             </a>
             <button class="control-btn" title="Print" aria-label="Print" @click="emit('print')"><Icon name="print" /></button>
@@ -302,7 +306,7 @@ onBeforeUnmount(() => listen(false))
             </button>
             <div v-if="moreOpen" class="menu-popover more-menu" role="menu">
               <div v-if="infoText" class="more-info">{{ infoText }}</div>
-              <a v-if="youtubeUrl" role="menuitem" :href="youtubeUrl" target="_blank" rel="noopener" @click="closeMenus">
+              <a v-if="safeYoutubeUrl" role="menuitem" :href="safeYoutubeUrl" target="_blank" rel="noopener" @click="closeMenus">
                 <Icon name="youtube" /> YouTube
               </a>
               <button role="menuitem" @click="closeMenus(), emit('print')"><Icon name="print" /> Print</button>

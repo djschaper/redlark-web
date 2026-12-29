@@ -205,7 +205,7 @@ export const api = {
   deleteLibrary: (id: string) => request<void>('DELETE', lib(id)),
   members: (id: string) => request<(AppInfo['user'] & { role: string })[]>('GET', `${lib(id)}/members`),
   addMember: (id: string, data: { email: string; role: string; password?: string; name?: string }) =>
-    request('POST', `${lib(id)}/members`, data),
+    request<{ invited?: boolean }>('POST', `${lib(id)}/members`, data),
   removeMember: (id: string, userId: string) => request<void>('DELETE', `${lib(id)}/members/${enc(userId)}`),
 
   // Site admins only (the Admin page).
@@ -239,7 +239,7 @@ export const api = {
   renameOrg: (orgId: string, name: string) => request<Org>('PATCH', `${org(orgId)}`, { name }),
   orgMembers: (orgId: string) => request<OrgMember[]>('GET', `${org(orgId)}/members`),
   addOrgMember: (orgId: string, data: { email: string; role: OrgRole; password?: string; name?: string }) =>
-    request<OrgMember>('POST', `${org(orgId)}/members`, data),
+    request<OrgMember & { invited?: boolean }>('POST', `${org(orgId)}/members`, data),
   removeOrgMember: (orgId: string, userId: string) => request<void>('DELETE', `${org(orgId)}/members/${enc(userId)}`),
   people: (orgId: string) => request<Person[]>('GET', `${org(orgId)}/people`),
   addPerson: (orgId: string, name: string) => request<Person>('POST', `${org(orgId)}/people`, { name }),

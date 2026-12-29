@@ -28,8 +28,11 @@ def sections_json(sections: list[Section]) -> list[dict[str, Any]]:
 
 
 def youtube_url(song: Song) -> str:
-    if song.link_youtube:
-        return song.link_youtube
+    """The song's own link if it's an ordinary web address, else a YouTube search for it. Any other
+    kind of link (``javascript:``, ``data:``) would run in the page when tapped, so it's never used."""
+    link = song.link_youtube.strip()
+    if link.lower().startswith(("https://", "http://")) and not any(c in link for c in "\"'<> \t\r\n"):
+        return link
     terms = " ".join(t for t in (song.title, song.author) if t)
     return "https://www.youtube.com/results?search_query=" + quote_plus(terms)
 
