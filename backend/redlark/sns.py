@@ -23,8 +23,10 @@ from dataclasses import dataclass
 from email.utils import parseaddr
 from urllib.parse import urlsplit
 
-# Only Amazon's own SNS hosts (the .cn ones are AWS China).
-_SNS_HOST = re.compile(r"^sns\.[a-z0-9-]+\.amazonaws\.com(\.cn)?$")
+# Only Amazon's own SNS hosts, by region (like us-west-2 or us-gov-west-1; the .cn ones are AWS
+# China). A looser pattern would also match S3 addresses such as sns.s3.amazonaws.com, where anyone
+# can put files in a bucket named "sns".
+_SNS_HOST = re.compile(r"^sns\.[a-z]{2}(-gov)?-[a-z]+-\d+\.amazonaws\.com(\.cn)?$")
 
 # The fields signed for each message type, in this order ("Subject" only when the message has one).
 _SIGNED_FIELDS = {

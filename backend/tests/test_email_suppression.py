@@ -151,6 +151,8 @@ def test_signature_check(fetched):
         "https://evil.example/sns.us-west-2.amazonaws.com/cert.pem",
         "https://sns.us-west-2.amazonaws.com@evil.example/cert.pem",
         "https://sns.us-west-2.amazonaws.com/cert.txt",
+        "https://sns.s3.amazonaws.com/cert.pem",
+        "https://sns.s3-us-west-2.amazonaws.com/cert.pem",
     ],
 )
 def test_certificate_must_come_from_amazon_sns(url, fetched):
