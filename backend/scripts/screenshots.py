@@ -218,8 +218,9 @@ FEEDBACK = (
 # The Privacy policy and Terms of use pages, as someone sees them before signing in, and the line
 # about them under Create an account.
 LEGAL_PAGES = ("frontend/src/views/LegalView.vue", "frontend/src/lib/legal.ts", "frontend/src/views/LoginView.vue")
-# Settings > Your account: Delete my account, for an owner it's blocked for and for someone it isn't.
-ACCOUNT = ("frontend/src/components/DeleteAccount.vue", "frontend/src/views/SettingsView.vue")
+# The Account page (from the top bar's menu): name, email, password, devices and Delete my account, for
+# an owner it's blocked for and for someone it isn't.
+ACCOUNT = ("frontend/src/views/AccountView.vue", "frontend/src/components/DeleteAccount.vue")
 # Someone with a library of their own, to picture deleting an account that takes a library with it.
 SOLO = ("casey@example.org", "Casey Morgan", "Home group")
 
@@ -587,7 +588,7 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 snap(capo_field, f"{label}-settings-capo.png", "Settings > Songs with a capo (desktop)")
 
             if want("account"):
-                delete_account(browser, page, base, label, mobile, snap)
+                account_page(browser, page, base, label, mobile, snap)
 
             if want("teams"):
                 page.goto(f"{base}/org")
@@ -729,14 +730,38 @@ def legal_pages(page, base: str, label: str, mobile: bool, snap) -> None:
         page.set_viewport_size(size)
 
 
-def delete_account(browser, page, base: str, label: str, mobile: bool, snap) -> None:
-    """Settings > Delete my account: blocked for the sample owner, and the confirm step for someone with
-    a library of their own (nothing is deleted: the dialog is closed)."""
-    page.goto(f"{base}/settings")
-    panel = page.locator(".account-panel")
-    panel.get_by_role("button", name="Delete my account").wait_for()
-    snap(panel, f"{label}-account-panel.png", f"Settings > Your account, with Delete my account ({label})")
-    panel.get_by_role("button", name="Delete my account").click()
+def account_page(browser, page, base: str, label: str, mobile: bool, snap) -> None:
+    """The menu's name, email and Account item, the Account page, a password change with a typo in the
+    confirmation, then Delete my account: blocked for the sample owner, and the confirm step for someone
+    with a library of their own (nothing is deleted or changed: the dialog is closed, the form not sent)."""
+    page.goto(f"{base}/")
+    page.locator("#header").wait_for()
+    if mobile:
+        page.locator("#profile-icon").tap()
+        page.wait_for_timeout(300)
+        if not page.locator("#profile.open").count():
+            page.locator("#profile-icon").dispatch_event("mouseenter")
+    else:
+        page.locator("#profile-icon").hover()
+    page.locator("#account-button").wait_for()
+    size = page.viewport_size
+    snap(page, f"{label}-account-menu.png", f"The top bar's menu: your name and email, then Account ({label})")
+    page.locator("#account-button").click()
+    page.wait_for_url(lambda u: u.endswith("/account"))
+    page.locator("#device-count").wait_for()
+    # The page scrolls inside its panel, so make the window tall enough to show all of it.
+    height = page.locator(".account-page .panel").evaluate("el => el.scrollHeight")
+    page.set_viewport_size({"width": size["width"], "height": min(int(height) + 120, 3000)})
+    snap(page, f"{label}-account.png", f"Account page: details, password, devices and Delete my account ({label})")
+    page.locator("#current-password").fill(PASSWORD)
+    page.locator("#new-password").fill("a-new-password")
+    page.locator("#confirm-password").fill("a-new-pasword")
+    page.locator(".account-password .error-text").wait_for()
+    snap(page.locator(".account-password"), f"{label}-account-password.png",
+         f"Change password, with the confirmation typed differently ({label})")
+    page.set_viewport_size(size)
+    page.goto(f"{base}/account")
+    page.get_by_role("button", name="Delete my account").click()
     dialog = page.locator(".delete-account-dialog")
     dialog.locator(".delete-blockers").wait_for()
     snap(page, f"{label}-delete-blocked.png", f"Delete my account, blocked for an organization's only owner ({label})")
@@ -751,8 +776,8 @@ def delete_account(browser, page, base: str, label: str, mobile: bool, snap) -> 
     )
     solo = other.new_page()
     sign_in(solo, base, SOLO[0])
-    solo.goto(f"{base}/settings")
-    solo.locator(".account-panel").get_by_role("button", name="Delete my account").click()
+    solo.goto(f"{base}/account")
+    solo.locator(".delete-account").get_by_role("button", name="Delete my account").click()
     dialog = solo.locator(".delete-account-dialog")
     dialog.get_by_label("Your password").wait_for()
     snap(solo, f"{label}-delete-confirm.png", f"Delete my account: what goes with it, then your password ({label})")

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Settings > Your account > Delete my account. Shows what goes with the account (libraries only you
+// Account > Delete my account. Shows what goes with the account (libraries only you
 // use) and what stays (organizations shared with others), then deletes it after your password.
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -57,7 +57,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 
 <template>
   <div class="field delete-account">
-    <span class="label">Delete my account</span>
     <div><button type="button" class="btn danger" @click="start">Delete my account</button></div>
     <small class="muted">Removes your account and anything only you use. You'll be asked to confirm first.</small>
   </div>
@@ -111,10 +110,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 </template>
 
 <style>
-.delete-account {
-  margin-top: 20px;
-}
-
 .delete-account-dialog {
   width: 100%;
   max-width: 460px;
