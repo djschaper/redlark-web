@@ -1,6 +1,9 @@
 """Knowing when the hosted server has trouble: a health check for uptime monitors, and error reports.
 
 Error reports go to Sentry when ``REDLARK_SENTRY_DSN`` is set, and are only logged otherwise.
+With Sentry on, it gets: crashes and anything logged at ERROR (such as an email that couldn't be
+sent) as error events that email you; WARNING and above as Sentry logs; and a few usage counts
+as metrics (see ``count``). Email addresses and link tokens are taken out of all of them.
 Sentry's free plan (5,000 errors a month, email alerts) is plenty for one small server, and it
 groups repeats of the same error so a bad deploy sends one alert, not hundreds of emails.
 Browser errors are posted to ``/api/client-errors`` and passed on from the server, so the
@@ -10,6 +13,7 @@ frontend needs no extra library and the DSN stays in the server's settings.
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import threading
 import time
@@ -33,12 +37,25 @@ MIN_FREE_BYTES = 200 * 1024 * 1024
 
 
 # ------------------------------------------------------------------ error reporting
+# Log records at these levels go to Sentry: ERROR and above as error events (which alert), WARNING
+# and above as Sentry logs. INFO and below stay in "docker compose logs app" only.
+EVENT_LEVEL = logging.ERROR
+LOGS_LEVEL = logging.WARNING
+
+# Loggers kept out of Sentry entirely: the access log lists every request with its IP address.
+QUIET_LOGGERS = ("uvicorn.access",)
+
+
 def init_error_reporting(settings: Settings) -> bool:
     """Start sending server errors to Sentry if a DSN is configured. Returns whether it did."""
     if not settings.sentry_dsn:
         return False
     import sentry_sdk
+    from sentry_sdk.integrations.logging import LoggingIntegration, ignore_logger, ignore_logger_for_events
 
+    for name in QUIET_LOGGERS:
+        ignore_logger(name)
+        ignore_logger_for_events(name)
     sentry_sdk.init(
         dsn=settings.sentry_dsn,
         environment=settings.sentry_environment,
@@ -53,17 +70,66 @@ def init_error_reporting(settings: Settings) -> bool:
             "stack_frame_variables": False,
             "database_query_data": False,
         },
+        # Sentry 3 only sends logged messages when this integration is listed.
+        integrations=[LoggingIntegration(level=LOGS_LEVEL, event_level=EVENT_LEVEL, breadcrumb_level=logging.INFO)],
         before_send=scrub_event,
+        before_send_log=scrub_log,
     )
     return True
 
 
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_TOKEN = re.compile(r"((?:token|code|key)=)[^&\s\"']+", re.IGNORECASE)
+
+
+def scrub_text(value: str) -> str:
+    """Email addresses and link tokens out of a message (a reset link's token works as a password)."""
+    return _TOKEN.sub(r"\1[Filtered]", _EMAIL.sub("[email]", value))
+
+
+def _scrub_strings(value: Any) -> Any:
+    if isinstance(value, str):
+        return scrub_text(value)
+    if isinstance(value, list):
+        return [_scrub_strings(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_scrub_strings(v) for v in value)
+    if isinstance(value, dict):
+        return {k: _scrub_strings(v) for k, v in value.items()}
+    return value
+
+
+# A message that holds a whole email (with its sign-in link) is never sent, only kept in the server log.
+_NEVER_SEND = ("Email (console backend",)
+
+
+def scrub_log(log_item: dict[str, Any], _hint: Any = None) -> dict[str, Any] | None:
+    """Last check before a Sentry log leaves the server."""
+    body = str(log_item.get("body", ""))
+    if body.startswith(_NEVER_SEND):
+        return None
+    log_item["body"] = scrub_text(body)
+    attrs = log_item.get("attributes")
+    if isinstance(attrs, dict):
+        log_item["attributes"] = _scrub_strings(attrs)
+    return log_item
+
+
 def scrub_event(event: dict[str, Any], _hint: Any = None) -> dict[str, Any] | None:
     """Last check before an event leaves the server: drop anything personal that slipped through."""
+    logentry = event.get("logentry")
+    if isinstance(logentry, dict) and str(logentry.get("message", "")).startswith(_NEVER_SEND):
+        return None
+    for key in ("message", "logentry", "exception", "breadcrumbs", "extra", "contexts"):
+        if key in event:
+            event[key] = _scrub_strings(event[key])
     req = event.get("request")
     if isinstance(req, dict):
         for key in ("data", "cookies"):
             req.pop(key, None)
+        for key in ("url", "query_string"):
+            if key in req:
+                req[key] = _scrub_strings(req[key])
         headers = req.get("headers")
         if isinstance(headers, dict):
             for name in list(headers):
@@ -85,6 +151,19 @@ def report_message(message: str, *, level: str = "error", context: dict[str, Any
             scope.set_context("browser", context)
         scope.set_level(level)
         sentry_sdk.capture_message(message)
+
+
+def count(name: str, value: int = 1, **attributes: str) -> None:
+    """Add to a usage count in Sentry's metrics, when Sentry is set up (no-op otherwise).
+    Attributes are short labels like ``result="ok"``, never names, emails or song content."""
+    import sentry_sdk
+
+    if not sentry_sdk.get_client().is_active():
+        return
+    try:
+        sentry_sdk.metrics.count(name, value, attributes=attributes or None)
+    except Exception:  # a metrics hiccup must never break a request
+        log.debug("Couldn't record metric %s", name, exc_info=True)
 
 
 # ------------------------------------------------------------------ health
@@ -196,8 +275,9 @@ def router() -> APIRouter:
             "stack": err.stack[:4000],
             "user_agent": request.headers.get("user-agent", "")[:300],
         }
-        log.warning("Browser error (%s) at %s: %s", context["source"] or "error", context["url"], message)
+        log.info("Browser error (%s) at %s: %s", context["source"] or "error", context["url"], message)
         report_message(f"Browser: {message}", context=context)
+        count("browser.error")
         return Response(status_code=204)
 
     return r

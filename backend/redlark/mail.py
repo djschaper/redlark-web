@@ -14,6 +14,7 @@ from email.message import EmailMessage
 from email.utils import make_msgid
 
 from .config import Settings
+from .monitoring import count
 
 log = logging.getLogger("redlark.mail")
 
@@ -54,7 +55,9 @@ def send(settings: Settings, to: str, subject: str, body: str) -> None:
             if settings.smtp_username:
                 server.login(settings.smtp_username, settings.smtp_password)
             server.send_message(msg)
+        count("email.sent")
     except Exception:
+        count("email.failed")
         log.exception("Couldn't send email to %s (%s)", to, subject)
 
 

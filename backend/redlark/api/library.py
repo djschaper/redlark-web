@@ -32,6 +32,7 @@ from ..exchange import (
     folder_layout,
     read_upload,
 )
+from ..monitoring import count
 from ..render.payload import song_payload
 from ..storage.base import NotFound, recent_sets, song_recency
 from .deps import LibraryAccess, current_user, editable_library, get_ctx, library_access, with_shared_sets
@@ -138,6 +139,7 @@ def _apply_song(song: Song, data: SongIn, store) -> Song:
 def create_song(data: SongIn, access: LibraryAccess = Depends(editable_library)):
     song = _apply_song(Song(), data, access.store)
     new_id = access.store.save_song(song)
+    count("song.saved", action="new")
     return _song_out(access.store, new_id)
 
 
@@ -152,6 +154,7 @@ def update_song(song_id: str, data: SongIn, access: LibraryAccess = Depends(edit
     if data.chordpro is None and data.lyrics == lyrics_before:
         song.lyrics = lyrics_before  # untouched: keep the exact original text
     new_id = access.store.save_song(song, song_id)
+    count("song.saved", action="edit")
     return _song_out(access.store, new_id)
 
 
@@ -194,6 +197,7 @@ def export_one_song(
             highlight_chords=highlight_chords,
             chord_colors=_chord_colors(chord_color, chord_color_dark),
         )
+        count("export", format=format)
         return _file_response(f)
     except NotFound as exc:
         raise _not_found(exc)
@@ -329,6 +333,7 @@ def create_set(data: SetIn, access: LibraryAccess = Depends(editable_library)):
     store = access.store
     existing = next((s.id for s in store.list_sets() if s.name == data.name.strip()), None)
     new_id = store.save_set(_set_from(store, data), existing)
+    count("set.saved", action="edit" if existing else "new")
     return _set_out(new_id, store.get_set(new_id))
 
 
@@ -340,6 +345,7 @@ def update_set(set_id: str, data: SetIn, access: LibraryAccess = Depends(editabl
     except NotFound as exc:
         raise _not_found(exc)
     new_id = store.save_set(_set_from(store, data), set_id)
+    count("set.saved", action="edit")
     return _set_out(new_id, store.get_set(new_id))
 
 
@@ -423,6 +429,7 @@ def export(req: ExportRequest, access: LibraryAccess = Depends(library_access)):
             raise HTTPException(400, "Nothing selected to export")
     except NotFound as exc:
         raise _not_found(exc)
+    count("export", format=req.format)
     return _file_response(f)
 
 

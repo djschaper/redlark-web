@@ -120,20 +120,24 @@ def test_scrub_event_drops_bodies_cookies_and_user():
             "data": {"password": "hunter22"},
             "cookies": {"redlark_session": "abc"},
             "headers": {"Cookie": "x", "Authorization": "Bearer y", "X-Forwarded-For": "1.2.3.4", "Accept": "*/*"},
+            "query_string": "token=abc&email=pat@example.org",
         },
+        "logentry": {"message": "Couldn't send email to %s", "params": ["pat@example.org"]},
         "user": {"ip_address": "1.2.3.4"},
     }
     out = monitoring.scrub_event(event)
     assert "data" not in out["request"]
     assert "cookies" not in out["request"]
     assert out["request"]["headers"] == {"Accept": "*/*"}
+    assert out["request"]["query_string"] == "token=[Filtered]&email=[email]"
+    assert out["logentry"]["params"] == ["[email]"]
     assert "user" not in out
 
 
 def test_browser_errors_are_logged_and_passed_on(server, monkeypatch, caplog):
     sent = []
     monkeypatch.setattr(monitoring, "report_message", lambda msg, **kw: sent.append((msg, kw)))
-    with caplog.at_level(logging.WARNING, logger="redlark"):
+    with caplog.at_level(logging.INFO, logger="redlark"):
         r = TestClient(server).post(
             "/api/client-errors",
             json={
