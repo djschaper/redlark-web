@@ -8,7 +8,7 @@ export const LEGAL = {
   /** Where people can ask about their data or these terms. */
   contactEmail: 'support@redlark.ca',
   /** The day the current version took effect. */
-  effective: 'December 28, 2026',
+  effective: 'December 29, 2026',
   /** How long backup copies of attached audio and PDF files are kept after they're deleted. */
   attachmentBackupDays: '30',
   /** The province whose laws govern the terms. */

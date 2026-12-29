@@ -133,6 +133,9 @@ def seed(base: str) -> str:
         )
     )
     lib_id = _ok(c.get("/api/libraries"))[0]["id"]
+    # Sign-up starts a library with a sample song; these pictures use their own songs instead.
+    for song in _ok(c.get(f"/api/libraries/{lib_id}/songs")):
+        _ok(c.delete(f"/api/libraries/{lib_id}/songs/{song['id']}"))
     song_ids = []
     for title, author, key, lyrics in SONGS:
         song_ids.append(

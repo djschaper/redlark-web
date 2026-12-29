@@ -47,3 +47,4 @@ ignore = ["B008", "B904", "E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["welcome_song: keep the sample song sign-up adds to a new library"]

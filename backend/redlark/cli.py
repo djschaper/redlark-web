@@ -379,6 +379,22 @@ def set_email_cmd(email: str, new_email: str) -> None:
     typer.echo(f"{email} now signs in as {normalize_email(new_email)}")
 
 
+@app.command("unsuppress-email")
+def unsuppress_email_cmd(email: str) -> None:
+    """Email an address again after Amazon SES reported it as bouncing or complaining (the Admin page
+    lists them too)."""
+    from .config import get_settings
+    from .db.session import make_engine, make_sessionmaker
+    from .suppressions import allow
+
+    sessions = make_sessionmaker(make_engine(get_settings().database_url))
+    with sessions() as db:
+        if not allow(db, email):
+            raise typer.BadParameter(f"{email} isn't blocked")
+        db.commit()
+    typer.echo(f"Redlark will email {email} again")
+
+
 @app.command("set-org-storage")
 def set_org_storage_cmd(
     org: str = typer.Argument(..., help="Organization name or id."),

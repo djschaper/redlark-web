@@ -26,7 +26,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Redlark", version=__version__)
     app.state.ctx = AppContext(settings)
 
-    from .api import account, admin, attachments, feedback, library, orgs, reports, sync
+    from .api import account, admin, attachments, feedback, library, orgs, reports, ses, sync
 
     app.include_router(account.router)
     app.include_router(library.router)
@@ -36,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sync.router)
     app.include_router(feedback.router)
     app.include_router(admin.router)
+    app.include_router(ses.router)
     # /health and /api/client-errors, before the app's catch-all route below.
     app.include_router(monitoring_router())
 

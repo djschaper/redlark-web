@@ -224,6 +224,20 @@ LEGAL_PAGES = ("frontend/src/views/LegalView.vue", "frontend/src/lib/legal.ts", 
 ACCOUNT = ("frontend/src/views/AccountView.vue", "frontend/src/components/DeleteAccount.vue")
 # Someone with a library of their own, to picture deleting an account that takes a library with it.
 SOLO = ("casey@example.org", "Casey Morgan", "Home group")
+# The welcome above a new account's song list, with its sample song, and Import that it points to.
+# Casey's library keeps the sample song sign-up adds; the other sample libraries leave it out.
+WELCOME = (
+    "frontend/src/components/WelcomeCard.vue",
+    "frontend/src/lib/welcome.ts",
+    "backend/redlark/welcome.py",
+)
+# Forgot password? at an address Amazon SES reported as bouncing, which Redlark no longer emails.
+BLOCKED_EMAIL = ("backend/redlark/suppressions.py",)
+# Addresses on the Admin page's blocked list, as SES bounce and complaint reports would leave them.
+SAMPLE_BLOCKED = [
+    ("old.address@example.org", "bounce", "Permanent/General: smtp; 550 5.1.1 user unknown", "2026-12-27 18:20:00"),
+    ("jordan.p@example.net", "complaint", "abuse", "2026-12-28 21:05:00"),
+]
 
 # Each group of pictures by name, with the files it shows. "song" is the standard layout and Fit;
 # "fit" is Fit alone, picked only by name, for a change that leaves the standard layout as it was.
@@ -253,6 +267,8 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "login": LOGIN_PAGE,
     "legal": LEGAL_PAGES,
     "account": ACCOUNT,
+    "welcome": WELCOME,
+    "blocked": BLOCKED_EMAIL,
 }
 
 
@@ -337,6 +353,9 @@ def seed(base: str) -> None:
     )
     lib = _ok(c.get("/api/libraries"))[0]
     lib_id, org_id = lib["id"], lib.get("org_id")
+    # Sign-up starts a library with a sample song; Grace Church has songs of its own instead.
+    for song in _ok(c.get(f"/api/libraries/{lib_id}/songs")):
+        _ok(c.delete(f"/api/libraries/{lib_id}/songs/{song['id']}"))
     song_ids = []
     for i, (title, author, key, lyrics) in enumerate(SONGS):
         ccli = SAMPLE_CCLI[i] if i < len(SAMPLE_CCLI) else ""
@@ -447,6 +466,14 @@ def seed_admin(base: str, workdir: Path) -> None:
     )
     riley = next(u for u in _ok(c.get("/api/admin/users")) if u["email"] == "riley@example.org")
     _ok(c.patch(f"/api/admin/users/{riley['id']}", json={"disabled": True}))
+    # Addresses SES reported, for the Admin page's blocked list (the sample server gets no reports).
+    import sqlite3
+
+    with sqlite3.connect(workdir / "screens.db") as conn:
+        conn.executemany(
+            "INSERT INTO email_suppressions (email, reason, detail, created_at) VALUES (?, ?, ?, ?)",
+            SAMPLE_BLOCKED,
+        )
 
 
 def admin_page(ctx, base: str, label: str, mobile: bool, snap) -> None:
@@ -468,6 +495,12 @@ def admin_page(ctx, base: str, label: str, mobile: bool, snap) -> None:
     page.locator("#admin-password").fill("welcome-2027")
     page.locator("#admin-org-name").fill("Riverside Church")
     snap(page.locator(".admin-form"), f"{label}-admin-new-account.png", f"Admin page: a new account ({label})")
+    page.locator(".admin-blocked li", has_text=SAMPLE_BLOCKED[0][0]).scroll_into_view_if_needed()
+    snap(
+        page.locator(".admin-blocked"),
+        f"{label}-admin-blocked.png",
+        f"Admin page: blocked email addresses, with Allow again ({label})",
+    )
     if mobile:
         page.set_viewport_size(size)
         page.goto(f"{base}/")
@@ -478,6 +511,47 @@ def admin_page(ctx, base: str, label: str, mobile: bool, snap) -> None:
         page.locator("#admin-button").wait_for()
         snap(page, f"{label}-admin-menu.png", "Admin in the top bar's menu, for site admins only (phone)")
     ctx.close()
+
+
+def welcome_card(ctx, base: str, label: str, mobile: bool, snap) -> None:
+    """A new account's song list: the sample song and the welcome, then Import that it points to."""
+    page = ctx.new_page()
+    sign_in(page, base, SOLO[0])
+    page.goto(f"{base}/")
+    page.locator("#welcome-card").wait_for()
+    snap(page, f"{label}-welcome.png", f"A new account's library: the sample song and the welcome ({label})")
+    page.locator("#welcome-card").get_by_role("link", name="Import your songs").click()
+    page.wait_for_url(lambda u: "/libraries" in u)
+    page.locator("#import-export").wait_for()
+    page.wait_for_timeout(400)
+    snap(page, f"{label}-welcome-import.png", f"Import your songs opens Libraries at Import / Export ({label})")
+    page.goto(f"{base}/")
+    page.locator("#welcome-card").get_by_role("button", name="Close the welcome").click()
+    page.locator("#welcome-card").wait_for(state="detached")
+    snap(page, f"{label}-welcome-closed.png", f"After closing the welcome: the sample song stays ({label})")
+    ctx.close()
+
+
+def blocked_email(ctx, page, base: str, label: str, snap) -> None:
+    """Forgot password? for an address SES reported as bouncing: the page says why no email comes."""
+    from redlark.suppressions import UNDELIVERABLE
+
+    def info(route) -> None:
+        data = route.fetch().json()
+        route.fulfill(json={**data, "email_enabled": True, "allow_signup": True})
+
+    ctx.route("**/api/info", info)
+    ctx.route("**/api/auth/forgot-password", lambda route: route.fulfill(status=400, json={"detail": UNDELIVERABLE}))
+    try:
+        card = page.locator(".login-card")
+        page.goto(f"{base}/login")
+        page.get_by_role("button", name="Forgot password?").click()
+        page.get_by_label("Email").fill("old.address@example.org")
+        page.get_by_role("button", name="Send reset link").click()
+        page.get_by_text("can't send email to that address").wait_for()
+        snap(card, f"{label}-forgot-password-blocked.png", f"Forgot password? at an address that bounced ({label})")
+    finally:
+        ctx.unroute_all()
 
 
 def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
@@ -517,6 +591,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 account_pages(ctx, page, base, label, mobile, snap)
             if want("legal"):
                 legal_pages(page, base, label, mobile, snap)
+            if want("blocked"):
+                blocked_email(ctx, page, base, label, snap)
             sign_in(page, base, EMAIL)
 
             if want("header"):
@@ -616,6 +692,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 feedback(page, base, label, mobile, snap)
             if want("admin"):
                 admin_page(browser.new_context(**ctx_opts), base, label, mobile, snap)
+            if want("welcome"):
+                welcome_card(browser.new_context(**ctx_opts), base, label, mobile, snap)
 
             if not want("reports"):
                 ctx.close()

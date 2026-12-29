@@ -14,6 +14,14 @@ hasn't opened What's new since.
 -->
 
 ## 2026-12-29
+- **A welcome for new accounts.** A new account's library starts with a sample song, Amazing Grace,
+  and a short welcome above the song list that points to Import for bringing in your own songs.
+  Delete the sample or close the welcome whenever you like.
+- **No more emails to addresses that bounce.** If an email to an address bounces or is marked as
+  spam, Redlark stops emailing it, and Forgot password and the other email pages say why nothing
+  came.
+- **Song licences in the terms.** The Terms of use now say that each church or organization needs
+  its own licence, such as a CCLI licence, for the lyrics it keeps and shows in Redlark.
 - **Change your sign-in email.** On the Account page, pick Change email and enter the new address and
   your password. Redlark emails a link to the new address, and you sign in with it once you open the
   link. Your current address gets a note about it too.

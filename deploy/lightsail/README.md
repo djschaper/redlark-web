@@ -306,6 +306,69 @@ organization more, by its name or id:
 docker compose exec app uv run --no-sync redlark set-org-storage "Derek's organization" 8192
 ```
 
+## 9. Bounces and complaints from SES
+
+SES asks every sender to handle bounces (an address that doesn't exist) and complaints (someone
+marking an email as spam), and it can pause sending if they pile up. With this set up, SES reports
+each one to Redlark through an SNS topic, and Redlark stops emailing that address. Someone who asks
+for a password reset or a confirmation email at a blocked address is told why it didn't come.
+Blocked addresses are listed at the bottom of the **Admin** page, where **Allow again** removes one
+(or `docker compose exec app uv run --no-sync redlark unsuppress-email ADDRESS`).
+
+Do these in region **us-west-2**, the same region as SES. Step 2 needs a Redlark version that has
+this (December 29, 2026 or later).
+
+1. **Create the topic.** In the **Amazon SNS** console: **Topics**, **Create topic**, type
+   **Standard**, name `redlark-ses-feedback`, leave the rest as it is, **Create topic**. Copy its
+   **ARN** (like `arn:aws:sns:us-west-2:123456789012:redlark-ses-feedback`).
+2. **Tell Redlark the topic.** On the server, add to `~/redlark-web/deploy/lightsail/.env`:
+
+   ```
+   REDLARK_SES_SNS_TOPIC_ARN=arn:aws:sns:us-west-2:123456789012:redlark-ses-feedback
+   ```
+
+   then `docker compose up -d`. Redlark only accepts reports signed by Amazon for this topic.
+3. **Let SES publish to it.** On the topic, **Edit**, open **Access policy**, and add this statement
+   to the `Statement` list (put in your account ID, which is the number in the ARN):
+
+   ```json
+   {
+     "Sid": "AllowSESPublish",
+     "Effect": "Allow",
+     "Principal": { "Service": "ses.amazonaws.com" },
+     "Action": "sns:Publish",
+     "Resource": "arn:aws:sns:us-west-2:123456789012:redlark-ses-feedback",
+     "Condition": {
+       "StringEquals": {
+         "AWS:SourceAccount": "123456789012",
+         "AWS:SourceArn": "arn:aws:ses:us-west-2:123456789012:identity/redlark.ca"
+       }
+     }
+   }
+   ```
+
+   **Save changes**.
+4. **Subscribe Redlark.** On the topic, **Create subscription**: protocol **HTTPS**, endpoint
+   `https://redlark.ca/api/ses/notifications`. Leave **Enable raw message delivery** off.
+   **Create subscription**. Redlark confirms it by itself, so within a minute its status reads
+   **Confirmed**. If it stays **Pending confirmation**, check step 2, then
+   `docker compose logs app | grep -i sns` and **Request confirmation** on the subscription.
+5. **Point SES at the topic.** In the **Amazon SES** console: **Identities**, `redlark.ca`, the
+   **Notifications** tab, **Feedback notifications**, **Edit**. Set **Bounce feedback** and
+   **Complaint feedback** to `redlark-ses-feedback` (leave **Delivery feedback** at **No SNS topic**),
+   **Save changes**.
+6. **Turn off email forwarding** (optional). On the same tab, **Email feedback forwarding**,
+   **Edit**, clear **Enabled**. SES otherwise also emails bounce reports to the sender address,
+   which nobody reads.
+7. **Test it** with Amazon's bounce test address. In SES, **Identities**, `redlark.ca`,
+   **Send test email**: from `no-reply@redlark.ca`, scenario **Bounce**, any subject and body, **Send
+   test email**. A minute later the Admin page lists `bounce@simulator.amazonses.com` as bounced.
+   Choose **Allow again** to clear it.
+
+SES also keeps its own account-level suppression list (in SES, **Suppression list**), which skips
+addresses that bounced or complained before. Redlark's list is what lets the app tell people why
+no email came, and keeps it from trying those addresses at all.
+
 ## Updating
 
 Every push to `v2` publishes a new image (the **Publish image** workflow, a few minutes). To have

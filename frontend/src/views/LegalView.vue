@@ -148,6 +148,10 @@ const mailto = computed(() => `mailto:${LEGAL.contactEmail}`)
           Copyright Licence, a CCLI SongSelect subscription, or permission from the publisher.
         </p>
         <ul>
+          <li><b>Each church or organization using Redlark needs its own licence</b> for the lyrics it stores in
+            Redlark and shows, prints or projects from it, such as its own CCLI Church Copyright Licence or an
+            equivalent licence where it is. One organization's licence doesn't cover another's use, even when they
+            share songs or people.</li>
           <li>Redlark doesn't give you any licence to songs, and adding a CCLI number to a song doesn't license it.</li>
           <li>The song usage report is a helper. You're responsible for reporting your song use accurately to CCLI or
             anyone else you report to.</li>

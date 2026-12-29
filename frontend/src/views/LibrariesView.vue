@@ -2,8 +2,8 @@
 // Libraries: rename one (owners and admins), pick the one that opens first, choose what this
 // device keeps of each for use with no signal and where (the browser, or a folder the user picks),
 // and import into or export from one.
-import { computed, onMounted, reactive } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onMounted, reactive, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import ImportExport from '../components/ImportExport.vue'
 import StorageFolder from '../components/StorageFolder.vue'
 import { api } from '../lib/api'
@@ -15,6 +15,19 @@ import { useOfflineStore, type OfflineMode } from '../stores/offline'
 
 const app = useAppStore()
 const router = useRouter()
+const route = useRoute()
+
+// /libraries#import-export (from the welcome on a new library) opens at Import / Export, once the
+// libraries are in and that part is on the page.
+watch(
+  () => [route.hash, app.libraries.length] as const,
+  async ([hash, count]) => {
+    if (hash !== '#import-export' || !count) return
+    await nextTick()
+    document.getElementById('import-export')?.scrollIntoView({ block: 'start' })
+  },
+  { immediate: true },
+)
 const offline = useOfflineStore()
 const showOffline = computed(() => !app.isLocal && offline.supported)
 

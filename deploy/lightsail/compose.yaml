@@ -25,6 +25,8 @@ services:
       REDLARK_SMTP_PORT: ${REDLARK_SMTP_PORT:-587}
       REDLARK_SMTP_USERNAME: ${REDLARK_SMTP_USERNAME:-}
       REDLARK_SMTP_PASSWORD: ${REDLARK_SMTP_PASSWORD:-}
+      # Bounces and complaints from SES, through this SNS topic (README.md, section 9).
+      REDLARK_SES_SNS_TOPIC_ARN: ${REDLARK_SES_SNS_TOPIC_ARN:-}
     volumes:
       - redlark-data:/data
     expose:

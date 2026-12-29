@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from .. import __version__, accounts, auth, mail, orgs, ratelimit
+from .. import __version__, accounts, auth, mail, orgs, ratelimit, suppressions, welcome
 from ..auth import (
     SESSION_COOKIE,
     authenticate,
@@ -123,6 +123,28 @@ def login(data: LoginIn, request: Request, response: Response, ctx: AppContext =
         return {"user": _user_out(user), "token": sess.token}
 
 
+def _deliverable(ctx: AppContext, email: str) -> None:
+    """Refuse, with a message saying why, when SES has told Redlark to stop emailing ``email``."""
+    assert ctx.sessions
+    with ctx.sessions() as db:
+        blocked = suppressions.is_suppressed(db, email)
+    if blocked:
+        count("email.suppressed_skip")
+        raise HTTPException(400, suppressions.UNDELIVERABLE)
+
+
+def _queue_mail(ctx: AppContext, tasks: BackgroundTasks, to: str, subject: str, body: str) -> None:
+    """Email ``to`` after the response, unless it's an address Redlark no longer emails (a notice
+    to an old address, for example, is just skipped)."""
+    assert ctx.sessions
+    with ctx.sessions() as db:
+        blocked = suppressions.is_suppressed(db, to)
+    if blocked:
+        count("email.suppressed_skip")
+        return
+    tasks.add_task(mail.send, ctx.settings, to, subject, body)
+
+
 def _send_link(ctx: AppContext, tasks: BackgroundTasks, user: User, purpose: str, path: str, message) -> None:
     """Make a single-use link for ``user`` and email it after the response."""
     assert ctx.sessions
@@ -130,7 +152,7 @@ def _send_link(ctx: AppContext, tasks: BackgroundTasks, user: User, purpose: str
         token = issue_token(db, user, purpose)
         db.commit()
     subject, body = message(ctx.settings, user.name, mail.link(ctx.settings, f"{path}?token={token}"))
-    tasks.add_task(mail.send, ctx.settings, user.email, subject, body)
+    _queue_mail(ctx, tasks, user.email, subject, body)
 
 
 def _email_rate(ctx: AppContext, request: Request, email: str) -> None:
@@ -156,6 +178,7 @@ def signup(
     ctx.limiter.hit(f"signup-ip:{ip}", ctx.settings.signup_limit_per_hour, 3600)
     if email_on:
         _email_rate(ctx, request, email)
+        _deliverable(ctx, email)
     with ctx.sessions() as db:
         existing = db.scalar(select(User).where(User.email == email))
         if existing is not None and email_on:
@@ -164,7 +187,7 @@ def signup(
             subject, body = mail.already_registered_message(
                 ctx.settings, existing.name, mail.link(ctx.settings, "/login?forgot=1")
             )
-            tasks.add_task(mail.send, ctx.settings, existing.email, subject, body)
+            _queue_mail(ctx, tasks, existing.email, subject, body)
             response.status_code = 202
             return {"verify": True, "email": email}
         try:
@@ -172,7 +195,9 @@ def signup(
         except ValueError as exc:
             raise HTTPException(400, str(exc))
         org = orgs.create_org(db, f"{user.name}'s organization", user)
-        orgs.create_library(db, org.id, data.library_name or f"{user.name}'s library", user)
+        lib = orgs.create_library(db, org.id, data.library_name or f"{user.name}'s library", user)
+        # A sample song, so the new library isn't empty (the app shows a welcome beside it).
+        welcome.add_welcome_song(db, lib.id)
         db.commit()
         count("auth.signup")
         if email_on:
@@ -209,6 +234,7 @@ def resend_verification(data: EmailIn, request: Request, tasks: BackgroundTasks,
     assert ctx.sessions
     email = _norm_email(data.email)
     _email_rate(ctx, request, email)
+    _deliverable(ctx, email)
     with ctx.sessions() as db:
         user = db.scalar(select(User).where(User.email == email))
     if user is not None and user.email_verified_at is None:
@@ -243,6 +269,7 @@ def forgot_password(data: EmailIn, request: Request, tasks: BackgroundTasks, ctx
     assert ctx.sessions
     email = _norm_email(data.email)
     _email_rate(ctx, request, email)
+    _deliverable(ctx, email)
     with ctx.sessions() as db:
         user = db.scalar(select(User).where(User.email == email))
     if user is not None:
@@ -397,6 +424,9 @@ def request_email_change(
         _check_password(ctx, request, me, data.current_password, "Your current password isn't right")
         if auth.email_in_use(db, new_email, by_other_than=me.id):
             raise HTTPException(409, "That email already has a Redlark account. Use a different one.")
+        if suppressions.is_suppressed(db, new_email):
+            count("email.suppressed_skip")
+            raise HTTPException(400, suppressions.UNDELIVERABLE)
         _email_rate(ctx, request, new_email)
         token = issue_token(db, me, "email_change", new_email=new_email)
         pending = _pending_out(auth.pending_email_change(db, me))
@@ -405,11 +435,11 @@ def request_email_change(
     ctx.limiter.reset(f"login-email:{old_email}")
     url = mail.link(ctx.settings, f"/confirm-email?token={token}")
     subject, body = mail.email_change_message(ctx.settings, name, url, old_email)
-    tasks.add_task(mail.send, ctx.settings, new_email, subject, body)
+    _queue_mail(ctx, tasks, new_email, subject, body)
     subject, body = mail.email_change_requested_notice(
         ctx.settings, name, new_email, mail.link(ctx.settings, "/account")
     )
-    tasks.add_task(mail.send, ctx.settings, old_email, subject, body)
+    _queue_mail(ctx, tasks, old_email, subject, body)
     count("auth.email_change_requested")
     return {"pending": pending}
 
@@ -467,7 +497,7 @@ def confirm_email_change(
             )
         count("auth.email_changed")
         subject, body = mail.email_changed_notice(ctx.settings, me.name, new_email, mail.link(ctx.settings, "/privacy"))
-        tasks.add_task(mail.send, ctx.settings, old_email, subject, body)
+        _queue_mail(ctx, tasks, old_email, subject, body)
         sess = start_session(db, me, ctx.settings.session_days)
         _set_cookie(response, ctx, sess.token)
         return {"user": _user_out(me), "token": sess.token, "old_email": old_email}
