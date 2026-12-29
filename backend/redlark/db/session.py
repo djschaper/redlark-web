@@ -33,6 +33,15 @@ def create_all(engine: Engine) -> None:
     _add_set_dates(engine)
     _add_user_disabled(engine)
     _add_account_columns(engine)
+    _add_email_change_column(engine)
+
+
+def _add_email_change_column(engine: Engine) -> None:
+    """email_tokens.new_email (migration 0009), for a SQLite database made by an older ``create_all``."""
+    if "new_email" in {c["name"] for c in inspect(engine).get_columns("email_tokens")}:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE email_tokens ADD COLUMN new_email VARCHAR(255)"))
 
 
 def _add_user_disabled(engine: Engine) -> None:

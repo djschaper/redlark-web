@@ -218,8 +218,9 @@ FEEDBACK = (
 # The Privacy policy and Terms of use pages, as someone sees them before signing in, and the line
 # about them under Create an account.
 LEGAL_PAGES = ("frontend/src/views/LegalView.vue", "frontend/src/lib/legal.ts", "frontend/src/views/LoginView.vue")
-# The Account page (from the top bar's menu): name, email, password, devices and Delete my account, for
-# an owner it's blocked for and for someone it isn't.
+# The Account page (from the top bar's menu): name, email (and changing it, with the page the emailed
+# link opens), password, devices and Delete my account, for an owner it's blocked for and for someone
+# it isn't.
 ACCOUNT = ("frontend/src/views/AccountView.vue", "frontend/src/components/DeleteAccount.vue")
 # Someone with a library of their own, to picture deleting an account that takes a library with it.
 SOLO = ("casey@example.org", "Casey Morgan", "Home group")
@@ -732,8 +733,16 @@ def legal_pages(page, base: str, label: str, mobile: bool, snap) -> None:
 
 def account_page(browser, page, base: str, label: str, mobile: bool, snap) -> None:
     """The menu's name, email and Account item, the Account page, a password change with a typo in the
-    confirmation, then Delete my account: blocked for the sample owner, and the confirm step for someone
-    with a library of their own (nothing is deleted or changed: the dialog is closed, the form not sent)."""
+    confirmation, changing the sign-in email, then Delete my account: blocked for the sample owner, and
+    the confirm step for someone with a library of their own (nothing is deleted or changed: the dialog
+    is closed, the form not sent). The sample server sends no email, so the page is shown as it is on a
+    server that does, and the answers about an email change are stood in for."""
+
+    def info(route) -> None:
+        data = route.fetch().json()
+        route.fulfill(json={**data, "email_enabled": True})
+
+    page.context.route("**/api/info", info)
     page.goto(f"{base}/")
     page.locator("#header").wait_for()
     if mobile:
@@ -760,6 +769,8 @@ def account_page(browser, page, base: str, label: str, mobile: bool, snap) -> No
     snap(page.locator(".account-password"), f"{label}-account-password.png",
          f"Change password, with the confirmation typed differently ({label})")
     page.set_viewport_size(size)
+    email_change(page, base, label, snap)
+    page.context.unroute("**/api/info")
     page.goto(f"{base}/account")
     page.get_by_role("button", name="Delete my account").click()
     dialog = page.locator(".delete-account-dialog")
@@ -782,6 +793,50 @@ def account_page(browser, page, base: str, label: str, mobile: bool, snap) -> No
     dialog.get_by_label("Your password").wait_for()
     snap(solo, f"{label}-delete-confirm.png", f"Delete my account: what goes with it, then your password ({label})")
     other.close()
+
+
+def email_change(page, base: str, label: str, snap) -> None:
+    """Change email on the Account page: an address someone else uses, then the link sent and waiting,
+    then the page an expired link opens. Nothing is sent or changed: the server's answers are stood in for."""
+    new = "alex.new@example.org"
+    pending = {"pending": {"email": new, "expires_at": "2027-01-04T17:30:00+00:00"}}
+    answers = {"POST": (409, {"detail": "That email already has a Redlark account. Use a different one."})}
+
+    def change(route) -> None:
+        status, body = answers.get(route.request.method, (200, {"pending": None}))
+        route.fulfill(status=status, json=body)
+
+    page.route("**/api/auth/email-change", change)
+    page.goto(f"{base}/account")
+    page.locator("#change-email").click()
+    form = page.locator(".account-email-change")
+    form.locator("#new-email").fill("sky@example.org")
+    form.locator("#email-password").fill(PASSWORD)
+    form.get_by_role("button", name="Send confirmation link").click()
+    form.locator(".error-text").wait_for()
+    snap(form, f"{label}-email-change-taken.png", f"Change email: an address that has another account ({label})")
+
+    answers["POST"] = (202, pending)
+    answers["GET"] = (200, pending)
+    form.locator("#new-email").fill(new)
+    form.get_by_role("button", name="Send confirmation link").click()
+    page.locator("#email-pending").wait_for()
+    snap(page, f"{label}-email-change-sent.png",
+         f"Change email: the link sent to the new address, and the email it replaces still in use until then ({label})")
+    page.unroute("**/api/auth/email-change")
+
+    page.route(
+        "**/api/auth/confirm-email-change",
+        lambda route: route.fulfill(
+            status=400,
+            json={"detail": "This link has expired or was already used. Your sign-in email didn't change; "
+                  "you can ask again on the Account page."},
+        ),
+    )
+    page.goto(f"{base}/confirm-email?token=sample")
+    page.locator(".login-card .error-text").wait_for()
+    snap(page, f"{label}-email-change-expired.png", f"The emailed link, opened after it expired ({label})")
+    page.unroute("**/api/auth/confirm-email-change")
 
 
 def libraries_page(page, base: str, label: str, mobile: bool, snap) -> None:

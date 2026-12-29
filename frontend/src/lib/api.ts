@@ -149,6 +149,12 @@ function chordQuery(): string {
     .join('&')
 }
 
+/** A sign-in email change waiting for the link sent to the new address (GET /api/auth/email-change). */
+export interface PendingEmailChange {
+  email: string
+  expires_at: string
+}
+
 /** What deleting your account would do (GET /api/auth/me/deletion). */
 export interface DeletionPlan {
   delete_orgs: { id: string; name: string; libraries: string[] }[]
@@ -173,6 +179,12 @@ export const api = {
   deleteMe: (password: string) => request<void>('DELETE', '/api/auth/me', { password }),
   changePassword: (current_password: string, new_password: string) =>
     request<{ user: AppInfo['user']; signed_out: number }>('POST', '/api/auth/change-password', { current_password, new_password }),
+  emailChange: () => request<{ pending: PendingEmailChange | null }>('GET', '/api/auth/email-change'),
+  requestEmailChange: (current_password: string, new_email: string) =>
+    request<{ pending: PendingEmailChange | null }>('POST', '/api/auth/email-change', { current_password, new_email }),
+  cancelEmailChange: () => request<void>('DELETE', '/api/auth/email-change'),
+  confirmEmailChange: (token: string) =>
+    request<{ user: AppInfo['user']; old_email: string }>('POST', '/api/auth/confirm-email-change', { token }),
   mySessions: () => request<{ others: number }>('GET', '/api/auth/sessions'),
   signOutOthers: () => request<{ signed_out: number }>('POST', '/api/auth/sessions/sign-out-others'),
 

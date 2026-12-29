@@ -355,6 +355,30 @@ def set_password_cmd(
     typer.echo(f"Password updated for {email}")
 
 
+@app.command("set-email")
+def set_email_cmd(email: str, new_email: str) -> None:
+    """Change a user's sign-in email in the hosted database (for example, to put back an address
+    someone else changed). Users change their own from the Account page."""
+    from sqlalchemy import select
+
+    from .auth import change_email, normalize_email
+    from .config import get_settings
+    from .db.models import User
+    from .db.session import make_engine, make_sessionmaker
+
+    sessions = make_sessionmaker(make_engine(get_settings().database_url))
+    with sessions() as db:
+        user = db.scalar(select(User).where(User.email == normalize_email(email)))
+        if user is None:
+            raise typer.BadParameter(f"No user with email {email}")
+        try:
+            change_email(db, user, new_email)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc))
+        db.commit()
+    typer.echo(f"{email} now signs in as {normalize_email(new_email)}")
+
+
 @app.command("set-org-storage")
 def set_org_storage_cmd(
     org: str = typer.Argument(..., help="Organization name or id."),

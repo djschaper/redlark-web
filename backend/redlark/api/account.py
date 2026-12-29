@@ -9,8 +9,9 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
-from .. import __version__, accounts, mail, orgs, ratelimit
+from .. import __version__, accounts, auth, mail, orgs, ratelimit
 from ..auth import (
     SESSION_COOKIE,
     authenticate,
@@ -345,6 +346,131 @@ def change_password(
         db.commit()
         ctx.limiter.reset(f"login-email:{me.email}")
         return {"user": _user_out(me), "signed_out": signed_out}
+
+
+class EmailChangeIn(BaseModel):
+    current_password: str = Field(max_length=1024)
+    new_email: str = Field(max_length=255)
+
+
+def _pending_out(row) -> dict | None:
+    if row is None:
+        return None
+    expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
+    return {"email": row.new_email, "expires_at": expires.isoformat()}
+
+
+@router.get("/auth/email-change")
+def email_change_status(ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)):
+    """The sign-in email change waiting for its link to be opened, if any."""
+    _server_only(ctx)
+    assert ctx.sessions and user
+    with ctx.sessions() as db:
+        me = db.get(User, user.id)
+        assert me is not None
+        return {"pending": _pending_out(auth.pending_email_change(db, me))}
+
+
+@router.post("/auth/email-change", status_code=202)
+def request_email_change(
+    data: EmailChangeIn,
+    request: Request,
+    tasks: BackgroundTasks,
+    ctx: AppContext = Depends(get_ctx),
+    user: User | None = Depends(current_user),
+):
+    """Ask to sign in with another email. After checking your password, a link goes to the new address
+    and a notice to the current one; the account switches only when the link is opened."""
+    _server_only(ctx)
+    if not ctx.settings.email_enabled:
+        raise HTTPException(400, "Email isn't set up on this server, so your sign-in email can't be changed here yet.")
+    assert ctx.sessions and user
+    new_email = auth.normalize_email(data.new_email)
+    if not auth.looks_like_email(new_email):
+        raise HTTPException(400, "That doesn't look like an email address")
+    with ctx.sessions() as db:
+        me = db.get(User, user.id)
+        assert me is not None
+        if new_email == me.email:
+            raise HTTPException(400, "That's already your sign-in email")
+        # The password comes first, so this can't be used to find out which addresses have accounts.
+        _check_password(ctx, request, me, data.current_password, "Your current password isn't right")
+        if auth.email_in_use(db, new_email, by_other_than=me.id):
+            raise HTTPException(409, "That email already has a Redlark account. Use a different one.")
+        _email_rate(ctx, request, new_email)
+        token = issue_token(db, me, "email_change", new_email=new_email)
+        pending = _pending_out(auth.pending_email_change(db, me))
+        db.commit()
+        name, old_email = me.name, me.email
+    ctx.limiter.reset(f"login-email:{old_email}")
+    url = mail.link(ctx.settings, f"/confirm-email?token={token}")
+    subject, body = mail.email_change_message(ctx.settings, name, url, old_email)
+    tasks.add_task(mail.send, ctx.settings, new_email, subject, body)
+    subject, body = mail.email_change_requested_notice(
+        ctx.settings, name, new_email, mail.link(ctx.settings, "/account")
+    )
+    tasks.add_task(mail.send, ctx.settings, old_email, subject, body)
+    count("auth.email_change_requested")
+    return {"pending": pending}
+
+
+@router.delete("/auth/email-change", status_code=204)
+def cancel_email_change(ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)):
+    """Stop a sign-in email change: its link no longer works."""
+    _server_only(ctx)
+    assert ctx.sessions and user
+    with ctx.sessions() as db:
+        me = db.get(User, user.id)
+        assert me is not None
+        auth.cancel_email_change(db, me)
+        db.commit()
+
+
+@router.post("/auth/confirm-email-change")
+def confirm_email_change(
+    data: TokenIn,
+    request: Request,
+    response: Response,
+    tasks: BackgroundTasks,
+    ctx: AppContext = Depends(get_ctx),
+):
+    """Open the link sent to the new address: it becomes the account's sign-in email, and this browser
+    is signed in. Other devices stay signed in."""
+    _server_only(ctx)
+    assert ctx.sessions
+    ctx.limiter.hit(f"token-ip:{ratelimit.client_ip(request)}", *ratelimit.TOKEN_TRIES_PER_IP)
+    with ctx.sessions() as db:
+        found = auth.use_email_change_token(db, data.token)
+        if found is None:
+            raise HTTPException(
+                400,
+                "This link has expired or was already used. Your sign-in email didn't change; you can ask again on the Account page.",
+            )
+        me, new_email = found
+        if me.disabled_at is not None:
+            raise HTTPException(403, "This account is turned off. Ask your Redlark admin to turn it back on.")
+        try:
+            old_email = auth.change_email(db, me, new_email)
+        except ValueError:
+            db.commit()  # the link stays used
+            raise HTTPException(
+                409,
+                "That email now has another Redlark account, so your sign-in email didn't change. Use a different one.",
+            )
+        try:
+            db.commit()
+        except IntegrityError:  # another account took the address at the same moment
+            db.rollback()
+            raise HTTPException(
+                409,
+                "That email now has another Redlark account, so your sign-in email didn't change. Use a different one.",
+            )
+        count("auth.email_changed")
+        subject, body = mail.email_changed_notice(ctx.settings, me.name, new_email, mail.link(ctx.settings, "/privacy"))
+        tasks.add_task(mail.send, ctx.settings, old_email, subject, body)
+        sess = start_session(db, me, ctx.settings.session_days)
+        _set_cookie(response, ctx, sess.token)
+        return {"user": _user_out(me), "token": sess.token, "old_email": old_email}
 
 
 @router.get("/auth/sessions")
