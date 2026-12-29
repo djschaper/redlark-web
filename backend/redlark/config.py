@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Public URL the server can reach itself on (Playwright loads print pages from it).
     internal_url: str = ""
     cookie_secure: bool = False
+    # Local (desktop) mode answers only at localhost/127.0.0.1. Other names it may be opened at, such
+    # as a computer's name on the church network with `redlark serve --host 0.0.0.0`, comma-separated.
+    local_allowed_hosts: str = ""
     allow_signup: bool = False
     session_days: int = 30
     # Browser channel for PDF rendering: "chromium" (bundled with Playwright) or "msedge"/"chrome".

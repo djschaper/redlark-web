@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
+import threading
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from argon2 import PasswordHasher
@@ -16,33 +18,55 @@ from .db.models import ROLES, EmailToken, Membership, OrgLibrary, OrgMember, Org
 
 SESSION_COOKIE = "redlark_session"
 _hasher = PasswordHasher()
+# Each hash takes 64 MB of memory for a moment. A small server has about 1 GB, so only a few run at
+# once: a burst of sign-ins waits its turn instead of running the server out of memory.
+_hashing = threading.BoundedSemaphore(4)
+# Checked when no account has the email, so a wrong email takes as long as a wrong password and the
+# timing doesn't say which addresses have accounts.
+_DUMMY_HASH = _hasher.hash("not a real password, only for timing")
+MAX_PASSWORD = 1024
 
 
 def hash_password(password: str) -> str:
-    return _hasher.hash(password)
+    with _hashing:
+        return _hasher.hash(password)
 
 
 def verify_password(password_hash: str, password: str) -> bool:
-    try:
-        return _hasher.verify(password_hash, password)
-    except (VerifyMismatchError, InvalidHashError):
+    if len(password) > MAX_PASSWORD:
         return False
+    with _hashing:
+        try:
+            return _hasher.verify(password_hash, password)
+        except (VerifyMismatchError, InvalidHashError):
+            return False
+
+
+def unusable_password_hash() -> str:
+    """A hash no password matches: for an invited account until its owner picks a password."""
+    return "!invited:" + secrets.token_hex(16)
 
 
 def create_user(
-    db: Session, email: str, password: str, name: str = "", is_admin: bool = False, verified: bool = True
+    db: Session, email: str, password: str | None, name: str = "", is_admin: bool = False, verified: bool = True
 ) -> User:
     """Add an account. ``verified=False`` (sign-up with email set up) leaves it waiting for its owner
-    to open the confirmation link; accounts made by an owner or on the server count as confirmed."""
+    to open the confirmation link; accounts made by an owner or on the server count as confirmed.
+    ``password=None`` (someone invited by email) makes an account no password opens until its owner
+    picks one from the emailed link."""
     email = email.strip().lower()
+    if not looks_like_email(email):
+        raise ValueError("That doesn't look like an email address")
     if db.scalar(select(User).where(User.email == email)):
         raise ValueError(f"A user with email {email} already exists")
-    if len(password) < 8:
+    if password is not None and len(password) < 8:
         raise ValueError("Password must be at least 8 characters")
+    if password is not None and len(password) > MAX_PASSWORD:
+        raise ValueError("That password is too long")
     user = User(
         email=email,
-        name=name or email.split("@")[0],
-        password_hash=hash_password(password),
+        name=(name or email.split("@")[0])[:255],
+        password_hash=hash_password(password) if password is not None else unusable_password_hash(),
         is_admin=is_admin,
         email_verified_at=datetime.now(UTC) if verified else None,
     )
@@ -65,11 +89,15 @@ def replace_password(db: Session, user: User, password: str, keep_session: str |
     changing it while signed in) and voids unused reset links."""
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters")
+    if len(password) > MAX_PASSWORD:
+        raise ValueError("That password is too long")
     user.password_hash = hash_password(password)
     end_other_sessions(db, user, keep_session)
     # A new password also cancels an email change waiting for its link, in case someone else asked for it.
     db.execute(
-        delete(EmailToken).where(EmailToken.user_id == user.id, EmailToken.purpose.in_(("reset", "email_change")))
+        delete(EmailToken).where(
+            EmailToken.user_id == user.id, EmailToken.purpose.in_(("reset", "invite", "email_change"))
+        )
     )
     db.flush()
     return user
@@ -77,7 +105,8 @@ def replace_password(db: Session, user: User, password: str, keep_session: str |
 
 # ---------------------------------------------------------------- links sent by email
 
-TOKEN_HOURS = {"verify": 48, "reset": 1, "email_change": 24}
+# "invite": someone added to a library or organization by email, choosing their first password.
+TOKEN_HOURS = {"verify": 48, "reset": 1, "email_change": 24, "invite": 7 * 24}
 
 
 def _token_hash(token: str) -> str:
@@ -113,12 +142,13 @@ def _aware(when: datetime) -> datetime:
     return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
-def _take_token(db: Session, token: str, purpose: str) -> EmailToken | None:
+def _take_token(db: Session, token: str, purpose: str | tuple[str, ...]) -> EmailToken | None:
     """The link token's row, marking it used; None if it's unknown, used, expired or for another purpose."""
     if not token:
         return None
+    purposes = (purpose,) if isinstance(purpose, str) else purpose
     row = db.scalar(select(EmailToken).where(EmailToken.token_hash == _token_hash(token)))
-    if row is None or row.purpose != purpose or row.used_at is not None:
+    if row is None or row.purpose not in purposes or row.used_at is not None:
         return None
     now = datetime.now(UTC)
     if _aware(row.expires_at) < now:
@@ -128,7 +158,7 @@ def _take_token(db: Session, token: str, purpose: str) -> EmailToken | None:
     return row
 
 
-def use_token(db: Session, token: str, purpose: str) -> User | None:
+def use_token(db: Session, token: str, purpose: str | tuple[str, ...]) -> User | None:
     """The user a link token is for, marking it used; None if it's unknown, used or expired."""
     row = _take_token(db, token, purpose)
     return db.get(User, row.user_id) if row else None
@@ -136,7 +166,10 @@ def use_token(db: Session, token: str, purpose: str) -> User | None:
 
 # ---------------------------------------------------------------- changing your sign-in email
 
-_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# One plain address: no spaces, and none of the characters that would let one "address" name several
+# recipients or a display name (commas, semicolons, angle brackets, quotes).
+_ADDR = r"[^@\s,;<>()\[\]\\\"]"
+_EMAIL = re.compile(rf"^{_ADDR}+@{_ADDR}+\.{_ADDR}+$")
 
 
 def normalize_email(email: str) -> str:
@@ -202,24 +235,38 @@ def use_email_change_token(db: Session, token: str) -> tuple[User, str] | None:
 
 def authenticate(db: Session, email: str, password: str) -> User | None:
     user = db.scalar(select(User).where(User.email == email.strip().lower()))
-    if user and verify_password(user.password_hash, password):
+    if user is None:
+        verify_password(_DUMMY_HASH, password)  # same time as a wrong password
+        return None
+    if verify_password(user.password_hash, password):
         return user
     return None
 
 
-def start_session(db: Session, user: User, days: int) -> UserSession:
+# Sessions are kept by the SHA-256 of their token, like emailed links, so a copy of the database or
+# a backup can't be used to sign in. The token itself lives only in the browser's cookie.
+def session_key(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+@dataclass
+class NewSession:
+    token: str  # for the cookie (or the desktop app); only its hash is stored
+
+
+def start_session(db: Session, user: User, days: int) -> NewSession:
     now = datetime.now(UTC)
     db.execute(delete(UserSession).where(UserSession.expires_at < now))
-    sess = UserSession(token=secrets.token_urlsafe(32), user_id=user.id, expires_at=now + timedelta(days=days))
-    db.add(sess)
+    token = secrets.token_urlsafe(32)
+    db.add(UserSession(token=session_key(token), user_id=user.id, expires_at=now + timedelta(days=days)))
     db.commit()
-    return sess
+    return NewSession(token)
 
 
 def user_for_token(db: Session, token: str | None) -> User | None:
-    if not token:
+    if not token or len(token) > 200:
         return None
-    sess = db.get(UserSession, token)
+    sess = db.get(UserSession, session_key(token))
     if sess is None:
         return None
     expires = sess.expires_at if sess.expires_at.tzinfo else sess.expires_at.replace(tzinfo=UTC)
@@ -231,7 +278,7 @@ def user_for_token(db: Session, token: str | None) -> User | None:
 
 def end_session(db: Session, token: str | None) -> None:
     if token:
-        db.execute(delete(UserSession).where(UserSession.token == token))
+        db.execute(delete(UserSession).where(UserSession.token == session_key(token)))
         db.commit()
 
 
@@ -239,15 +286,19 @@ def other_sessions(db: Session, user: User, keep: str | None) -> int:
     """How many unexpired sessions ``user`` has besides ``keep`` (other browsers, phones, the desktop app)."""
     now = datetime.now(UTC)
     rows = db.scalars(
-        select(UserSession).where(UserSession.user_id == user.id, UserSession.token != (keep or ""))
+        select(UserSession).where(UserSession.user_id == user.id, UserSession.token != _keep(keep))
     ).all()
     return sum(1 for r in rows if (r.expires_at if r.expires_at.tzinfo else r.expires_at.replace(tzinfo=UTC)) >= now)
 
 
 def end_other_sessions(db: Session, user: User, keep: str | None) -> None:
     """Sign ``user`` out everywhere except the session ``keep`` (None: everywhere)."""
-    db.execute(delete(UserSession).where(UserSession.user_id == user.id, UserSession.token != (keep or "")))
+    db.execute(delete(UserSession).where(UserSession.user_id == user.id, UserSession.token != _keep(keep)))
     db.flush()
+
+
+def _keep(token: str | None) -> str:
+    return session_key(token) if token else ""
 
 
 def role_at_least(role: str | None, needed: str) -> bool:

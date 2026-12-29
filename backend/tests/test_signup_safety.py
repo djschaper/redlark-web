@@ -122,19 +122,43 @@ def test_expired_link_is_refused(tmp_path, outbox):
     assert c.post("/api/auth/verify-email", json={"token": _link_token(outbox[0])}).status_code == 400
 
 
-def test_accounts_made_by_owners_need_no_confirmation(tmp_path, outbox):
+def test_owners_invite_new_people_by_email_without_choosing_their_password(tmp_path, outbox):
     app = _app(tmp_path, **EMAIL)
     owner = TestClient(app)
     _signup(owner, "owner@x.org")
     owner.post("/api/auth/verify-email", json={"token": _link_token(outbox[0])})
+    outbox.clear()
     lib = owner.get("/api/libraries").json()[0]["id"]
+    # A password the owner sends is ignored: they can't sign in as the person they added.
     r = owner.post(
         f"/api/libraries/{lib}/members", json={"email": "m@x.org", "password": "password2", "role": "viewer"}
     )
     assert r.status_code == 201, r.text
-    assert (
-        TestClient(app).post("/api/auth/login", json={"email": "m@x.org", "password": "password2"}).status_code == 200
+    assert r.json()["invited"] is True
+    assert TestClient(app).post("/api/auth/login", json={"email": "m@x.org", "password": "password2"}).status_code == 401
+    assert len(outbox) == 1 and outbox[0]["To"] == "m@x.org"
+    assert "/reset-password?token=" in outbox[0].get_content() and "invite=1" in outbox[0].get_content()
+
+    # The person picks their own password from the emailed link, and is in the library.
+    m = TestClient(app)
+    r = m.post("/api/auth/reset-password", json={"token": _link_token(outbox[0]), "password": "my-own-pass"})
+    assert r.status_code == 200, r.text
+    assert [x["id"] for x in m.get("/api/libraries").json()] == [lib]
+    assert TestClient(app).post("/api/auth/login", json={"email": "m@x.org", "password": "my-own-pass"}).status_code == 200
+
+
+def test_without_email_owners_still_give_a_starting_password(tmp_path, outbox):
+    app = _app(tmp_path)
+    owner = TestClient(app)
+    _signup(owner, "owner@x.org")
+    lib = owner.get("/api/libraries").json()[0]["id"]
+    r = owner.post(f"/api/libraries/{lib}/members", json={"email": "m@x.org", "role": "viewer"})
+    assert r.status_code == 400 and "starting password" in r.json()["detail"]
+    r = owner.post(
+        f"/api/libraries/{lib}/members", json={"email": "m@x.org", "password": "password2", "role": "viewer"}
     )
+    assert r.status_code == 201 and r.json()["invited"] is False
+    assert TestClient(app).post("/api/auth/login", json={"email": "m@x.org", "password": "password2"}).status_code == 200
 
 
 # ---------------------------------------------------------------- forgot password

@@ -135,13 +135,23 @@ function deleteGuest(p: Person) {
 const memberEmail = ref('')
 const memberRole = ref<OrgRole>('member')
 const memberPassword = ref('')
+// With email set up, someone new is emailed a link to choose their own password.
+const emailOn = computed(() => !!app.info?.email_enabled)
 
 async function addMember() {
   if (!memberEmail.value.trim()) return
-  await run(() =>
-    api.addOrgMember(orgId.value, { email: memberEmail.value, role: memberRole.value, password: memberPassword.value }),
-  )
+  const email = memberEmail.value.trim()
+  let invited = false
+  await run(async () => {
+    const res = await api.addOrgMember(orgId.value, {
+      email,
+      role: memberRole.value,
+      password: emailOn.value ? undefined : memberPassword.value,
+    })
+    invited = !!res.invited
+  })
   memberEmail.value = memberPassword.value = ''
+  if (invited) app.notify(`Emailed ${email} a link to choose a password`)
   await app.loadLibraries()
 }
 
@@ -258,9 +268,12 @@ function removeMember(m: OrgMember) {
             <option value="admin">Admin</option>
             <option v-if="isOwner" value="owner">Owner</option>
           </select>
-          <input v-model="memberPassword" class="text-input" type="text" placeholder="Starting password (new accounts)" />
+          <input v-if="!emailOn" v-model="memberPassword" class="text-input" type="text" placeholder="Starting password (new accounts)" />
           <button class="btn" @click="addMember">Add</button>
         </div>
+        <p v-if="isAdmin && emailOn" class="muted member-invite-note">
+          Someone without a Redlark account gets an email with a link to choose their own password.
+        </p>
       </template>
       <p v-else class="muted">You're not in an organization yet.</p>
     </div>

@@ -23,6 +23,7 @@ from ..exchange import (
     ExportFile,
     ExportItem,
     FolderChange,
+    ImportTooLarge,
     analyse,
     apply_folder_changes,
     apply_import,
@@ -436,6 +437,10 @@ def export(req: ExportRequest, access: LibraryAccess = Depends(library_access)):
 # ---------------------------------------------------------------- import
 
 
+# One import's files together (a whole OpenSong library zip is usually a few MB).
+MAX_IMPORT_BYTES = 100_000_000
+
+
 @router.post("/import")
 async def import_files(
     files: list[UploadFile] = File(...),
@@ -447,11 +452,20 @@ async def import_files(
 
     ``decisions`` is a JSON map of source file name -> "skip" | "overwrite" | "new".
     """
-    if commit:
-        access.require("editor")
-    uploads = [(f.filename or "upload", await f.read()) for f in files]
+    # Only people who can add songs import (the preview too, since it reads the whole upload).
+    access.require("editor")
+    uploads, total = [], 0
+    for f in files:
+        # Read at most what's left of the allowance, plus a byte to tell that it went over.
+        content = await f.read(MAX_IMPORT_BYTES - total + 1)
+        total += len(content)
+        if total > MAX_IMPORT_BYTES:
+            raise HTTPException(413, f"That's more than {MAX_IMPORT_BYTES // 1_000_000} MB. Import it in smaller parts.")
+        uploads.append((f.filename or "upload", content))
     try:
         candidates = analyse(access.store, read_upload(uploads))
+    except ImportTooLarge as exc:
+        raise HTTPException(413, str(exc))
     except Exception as exc:
         raise HTTPException(400, f"Could not read upload: {exc}")
     if not commit:

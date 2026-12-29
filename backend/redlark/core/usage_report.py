@@ -129,13 +129,19 @@ def _song_entry(store: LibraryStore, song_id: str, name: str, cache: dict[str, R
 CSV_COLUMNS = ["CCLI Song Number", "Title", "Author", "Copyright", "Sets", "Digital", "Dates Used"]
 
 
+def _cell(text: str) -> str:
+    """Text a spreadsheet would read as a formula (=, +, -, @ at the start) gets a ' in front, so a
+    song titled "=HYPERLINK(...)" shows as text when the report is opened in Excel."""
+    return "'" + text if text and text[0] in "=+-@\t\r" else text
+
+
 def report_csv(report: UsageReport) -> str:
     """One row per song. Digital (lyrics on screen) is assumed for every set the song was in."""
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\r\n")
     writer.writerow(CSV_COLUMNS)
     for s in report.songs:
-        writer.writerow([s.ccli, s.title, s.author, s.copyright, s.uses, s.uses, "; ".join(s.dates)])
+        writer.writerow([_cell(s.ccli), _cell(s.title), _cell(s.author), _cell(s.copyright), s.uses, s.uses, "; ".join(s.dates)])
     # Excel opens a UTF-8 CSV correctly only with a byte order mark.
     return "\ufeff" + buf.getvalue()
 

@@ -246,6 +246,9 @@ MAX_CLIENT_ERROR_BYTES = 16 * 1024
 def router() -> APIRouter:
     r = APIRouter()
     limiter = _Limiter()
+    # Reports sent on to Sentry in a day: past this they're only logged, so anyone posting junk here
+    # can't use up the Sentry plan's monthly allowance and hide real errors.
+    to_sentry = _Limiter(per_ip=20, total=200, window=86_400.0)
 
     @r.api_route("/health", methods=["GET", "HEAD"], include_in_schema=False)
     @r.api_route("/api/health", methods=["GET", "HEAD"])
@@ -258,9 +261,11 @@ def router() -> APIRouter:
     @r.post("/api/client-errors", status_code=204)
     async def client_error(request: Request):
         """An error from someone's browser, logged and passed on to Sentry when it's set up."""
-        raw = await request.body()
-        if len(raw) > MAX_CLIENT_ERROR_BYTES:
-            return Response(status_code=413)
+        raw = b""
+        async for chunk in request.stream():  # stop reading once it's too big, rather than after
+            raw += chunk
+            if len(raw) > MAX_CLIENT_ERROR_BYTES:
+                return Response(status_code=413)
         try:
             err = ClientError.model_validate_json(raw)
         except ValueError:
@@ -276,7 +281,8 @@ def router() -> APIRouter:
             "user_agent": request.headers.get("user-agent", "")[:300],
         }
         log.info("Browser error (%s) at %s: %s", context["source"] or "error", context["url"], message)
-        report_message(f"Browser: {message}", context=context)
+        if to_sentry.allow(ip):
+            report_message(f"Browser: {message}", context=context)
         count("browser.error")
         return Response(status_code=204)
 

@@ -14,6 +14,10 @@ hasn't opened What's new since.
 -->
 
 ## 2026-12-29
+- **Invites by email.** Adding someone without a Redlark account to a library or team now emails
+  them a link to choose their own password, instead of you picking one for them.
+- **Safer sign-in.** A run of wrong passwords from one place no longer locks the real person out
+  on their own phone, and a few other security fixes are in.
 - **A welcome for new accounts.** A new account's library starts with a sample song, Amazing Grace,
   and a short welcome above the song list that points to Import for bringing in your own songs.
   Delete the sample or close the welcome whenever you like.

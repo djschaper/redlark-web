@@ -56,8 +56,9 @@ def _handle(ctx: AppContext, body: bytes) -> None:
         count("email.sns", result="rejected")
         log.warning("Ignored an SES report that isn't a genuine SNS message: %s", exc)
         raise HTTPException(403, "Not a genuine SNS message from Redlark's topic")
-    except httpx.HTTPError:
-        log.exception("Couldn't fetch the SNS signing certificate")
+    except httpx.HTTPError as exc:
+        # A warning, not an error report: anyone who knows the topic can name a missing certificate.
+        log.warning("Couldn't fetch the SNS signing certificate: %s", exc)
         raise HTTPException(503, "Couldn't check the message's signature yet")  # SNS tries again later
 
     kind = msg.get("Type")

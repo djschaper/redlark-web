@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import uuid
 from pathlib import Path
 from typing import BinaryIO
@@ -63,6 +64,10 @@ def _size_text(n: int) -> str:
     if gb >= 1:
         return f"{gb:g} GB" if gb == int(gb) else f"{gb:.1f} GB"
     return f"{round(n / (1024**2))} MB"
+
+
+# Held while an attachment's space is checked and its row saved (one server process).
+_quota_lock = threading.Lock()
 
 
 class SqlStore:
@@ -322,7 +327,18 @@ class SqlStore:
         folder = cfg.root / self.library_id
         got = receive(src, folder, cfg.max_bytes)
         try:
-            with self.sessions() as db:
+            # One file at a time from here to the commit, with the space used counted again inside, so
+            # uploads at the same moment can't each see room that only one of them fits in.
+            with _quota_lock, self.sessions() as db:
+                used = db.scalar(
+                    select(func.coalesce(func.sum(AttachmentRow.size_bytes), 0)).where(
+                        AttachmentRow.deleted_at.is_(None)
+                    )
+                )
+                if self.org_quota is not None:
+                    from ..orgs import storage_used_bytes
+
+                    org_used = storage_used_bytes(db, self.org_quota[0])
                 live = self._live_atts(db, song_id)
                 name = clean_filename(filename, got.detected)
                 existing = next((r for r in live if r.filename.lower() == name.lower()), None) if replace else None

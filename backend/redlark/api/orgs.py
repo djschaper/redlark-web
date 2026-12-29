@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import orgs
-from ..auth import create_user
 from ..context import AppContext
 from ..db.models import ORG_ROLES, Organization, OrgMember, Person, SetRow, Team, User
 from .deps import LibraryAccess, current_user, get_ctx, library_access
@@ -96,11 +95,11 @@ def shared_sets(org_id: str, ctx: AppContext = Depends(get_ctx), user: User = De
 
 
 class OrgMemberIn(BaseModel):
-    email: str
+    email: str = Field(max_length=255)
     role: str = "member"
-    # When the email has no account yet, create one with this password.
-    password: str = ""
-    name: str = ""
+    # Without email set up, a new account needs a starting password (with email, it gets an invite).
+    password: str = Field(default="", max_length=1024)
+    name: str = Field(default="", max_length=100)
 
 
 @router.get("/orgs/{org_id}/members")
@@ -115,20 +114,23 @@ def list_org_members(org_id: str, ctx: AppContext = Depends(get_ctx), user: User
 
 @router.post("/orgs/{org_id}/members", status_code=201)
 def add_org_member(
-    org_id: str, data: OrgMemberIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)
+    org_id: str,
+    data: OrgMemberIn,
+    request: Request,
+    tasks: BackgroundTasks,
+    ctx: AppContext = Depends(get_ctx),
+    user: User = Depends(current_user),
 ):
+    from .account import find_or_invite
+
     if data.role not in ORG_ROLES:
         raise HTTPException(400, f"Role must be one of {', '.join(ORG_ROLES)}")
     with _db(ctx) as db:
         _need(db, user, org_id, "owner" if data.role == "owner" else "admin")
-        member = db.scalar(select(User).where(User.email == data.email.strip().lower()))
-        if member is None:
-            if not data.password:
-                raise HTTPException(400, "No account with that email. Give a starting password to create one.")
-            try:
-                member = create_user(db, data.email, data.password, data.name)
-            except ValueError as exc:
-                raise HTTPException(400, str(exc))
+        org = db.get(Organization, org_id)
+        member, invited = find_or_invite(
+            ctx, db, tasks, request, user, data.email, data.name, data.password, org.name if org else "an organization"
+        )
         existing = orgs.org_role(db, member, org_id) if not member.is_admin else None
         if existing == "owner" and data.role != "owner":
             _need(db, user, org_id, "owner")
@@ -137,7 +139,7 @@ def add_org_member(
         except orgs.OrgError as exc:
             raise _fail(exc)
         db.commit()
-        return {"id": member.id, "email": member.email, "name": member.name, "role": data.role}
+        return {"id": member.id, "email": member.email, "name": member.name, "role": data.role, "invited": invited}
 
 
 @router.delete("/orgs/{org_id}/members/{user_id}", status_code=204)

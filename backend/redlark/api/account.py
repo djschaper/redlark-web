@@ -65,13 +65,13 @@ def info(ctx: AppContext = Depends(get_ctx), user: User | None = Depends(optiona
 
 
 class LoginIn(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=255)
+    password: str = Field(max_length=1024)
 
 
 class SignupIn(LoginIn):
-    name: str = ""
-    library_name: str = ""
+    name: str = Field(default="", max_length=100)
+    library_name: str = Field(default="", max_length=255)
 
 
 def _set_cookie(response: Response, ctx: AppContext, token: str) -> None:
@@ -94,28 +94,48 @@ def _norm_email(email: str) -> str:
     return email.strip().lower()
 
 
+def _login_keys(email: str, ip: str):
+    return (
+        (f"login-email-ip:{email}:{ip}", ratelimit.LOGIN_FAILS_PER_EMAIL_IP),
+        (f"login-email:{email}", ratelimit.LOGIN_FAILS_PER_EMAIL),
+        (f"login-ip:{ip}", ratelimit.LOGIN_FAILS_PER_IP),
+    )
+
+
+def _clear_login_fails(ctx: AppContext, request: Request, email: str) -> None:
+    ctx.limiter.reset(f"login-email:{email}")
+    ctx.limiter.reset(f"login-email-ip:{email}:{ratelimit.client_ip(request)}")
+
+
 @router.post("/auth/login")
 def login(data: LoginIn, request: Request, response: Response, ctx: AppContext = Depends(get_ctx)):
     _server_only(ctx)
     assert ctx.sessions
     ip, email = ratelimit.client_ip(request), _norm_email(data.email)
     lim = ctx.limiter
-    # Only failed tries count, so a church full of people signing in on one network isn't slowed.
-    lim.check(f"login-email:{email}", *ratelimit.LOGIN_FAILS_PER_EMAIL)
-    lim.check(f"login-ip:{ip}", *ratelimit.LOGIN_FAILS_PER_IP)
+    # Tries are counted before the (slow) password check, so a burst of them can't all slip through,
+    # and a right password takes its own try back off. So only failed tries count, and a church full of
+    # people signing in on one network isn't slowed. Wrong passwords for one email from one network
+    # stop that network after a few; from everywhere together it takes many more, so someone who keeps
+    # guessing can't lock the real person out on their own phone.
+    keys = _login_keys(email, ip)
+    for key, limit in keys:
+        lim.check(key, *limit)
+    for key, _ in keys:
+        lim.record(key)
     with ctx.sessions() as db:
         user = authenticate(db, data.email, data.password)
         if user is None:
-            lim.record(f"login-email:{email}")
-            lim.record(f"login-ip:{ip}")
             count("auth.login", result="wrong_password")
             raise HTTPException(401, "Incorrect email or password")
+        for key, _ in keys[:2]:
+            lim.reset(key)
+        lim.unrecord(f"login-ip:{ip}")
         if user.disabled_at is not None:
             raise HTTPException(403, "This account is turned off. Ask your Redlark admin to turn it back on.")
         if user.email_verified_at is None:
             # 403 (not 401): the page then offers to send the confirmation email again.
             raise HTTPException(403, "Please confirm your email address first. Open the link in the email we sent you.")
-        lim.reset(f"login-email:{email}")
         count("auth.login", result="ok")
         sess = start_session(db, user, ctx.settings.session_days)
         _set_cookie(response, ctx, sess.token)
@@ -174,6 +194,8 @@ def signup(
     assert ctx.sessions
     email_on = ctx.settings.email_enabled
     email = _norm_email(data.email)
+    if not auth.looks_like_email(email):
+        raise HTTPException(400, "That doesn't look like an email address")
     ip = ratelimit.client_ip(request)
     ctx.limiter.hit(f"signup-ip:{ip}", ctx.settings.signup_limit_per_hour, 3600)
     if email_on:
@@ -287,7 +309,8 @@ def reset_password(data: ResetIn, request: Request, response: Response, ctx: App
     if len(data.password) < 8:
         raise HTTPException(400, "Password must be at least 8 characters")
     with ctx.sessions() as db:
-        user = use_token(db, data.token, "reset")
+        # A reset link, or the link in an invite that chooses the first password.
+        user = use_token(db, data.token, ("reset", "invite"))
         if user is None:
             raise HTTPException(400, "This link has expired or was already used. Ask for a new one.")
         if user.disabled_at is not None:
@@ -297,7 +320,7 @@ def reset_password(data: ResetIn, request: Request, response: Response, ctx: App
         if user.email_verified_at is None:
             user.email_verified_at = datetime.now(UTC)
         db.commit()
-        ctx.limiter.reset(f"login-email:{user.email}")
+        _clear_login_fails(ctx, request, user.email)
         sess = start_session(db, user, ctx.settings.session_days)
         _set_cookie(response, ctx, sess.token)
         return {"user": _user_out(user), "token": sess.token}
@@ -336,13 +359,16 @@ def _check_password(ctx: AppContext, request: Request, me: User, password: str, 
     """Check a signed-in user's own password. Wrong tries count toward the same limits as log-in, so a
     left-open session can't be used to guess it."""
     lim, ip = ctx.limiter, ratelimit.client_ip(request)
-    lim.check(f"login-email:{me.email}", *ratelimit.LOGIN_FAILS_PER_EMAIL)
-    lim.check(f"login-ip:{ip}", *ratelimit.LOGIN_FAILS_PER_IP)
+    keys = _login_keys(me.email, ip)
+    for key, limit in keys:
+        lim.check(key, *limit)
+    for key, _ in keys:
+        lim.record(key)
     if not verify_password(me.password_hash, password):
-        lim.record(f"login-email:{me.email}")
-        lim.record(f"login-ip:{ip}")
         # 403, not 401: the app treats 401 as signed out.
         raise HTTPException(403, wrong)
+    for key, _ in keys:
+        lim.unrecord(key)
 
 
 class PasswordChangeIn(BaseModel):
@@ -371,7 +397,7 @@ def change_password(
         signed_out = other_sessions(db, me, session_token(request))
         replace_password(db, me, data.new_password, keep_session=session_token(request))
         db.commit()
-        ctx.limiter.reset(f"login-email:{me.email}")
+        _clear_login_fails(ctx, request, me.email)
         return {"user": _user_out(me), "signed_out": signed_out}
 
 
@@ -432,7 +458,7 @@ def request_email_change(
         pending = _pending_out(auth.pending_email_change(db, me))
         db.commit()
         name, old_email = me.name, me.email
-    ctx.limiter.reset(f"login-email:{old_email}")
+    _clear_login_fails(ctx, request, old_email)
     url = mail.link(ctx.settings, f"/confirm-email?token={token}")
     subject, body = mail.email_change_message(ctx.settings, name, url, old_email)
     _queue_mail(ctx, tasks, new_email, subject, body)
@@ -681,11 +707,11 @@ def delete_library(library_id: str, ctx: AppContext = Depends(get_ctx), user: Us
 
 
 class MemberIn(BaseModel):
-    email: str
+    email: str = Field(max_length=255)
     role: Literal["viewer", "editor", "owner"] = "viewer"
-    # When the email has no account yet, create one with this password.
-    password: str = ""
-    name: str = ""
+    # Without email set up, a new account needs a starting password (with email, it gets an invite).
+    password: str = Field(default="", max_length=1024)
+    name: str = Field(default="", max_length=100)
 
 
 @router.get("/libraries/{library_id}/members")
@@ -704,22 +730,78 @@ def list_members(library_id: str, ctx: AppContext = Depends(get_ctx), user: User
         return [{**_user_out(u), "role": role} for u, role in rows]
 
 
+INVITES_PER_USER = (30, 60 * 60)
+
+
+def find_or_invite(
+    ctx: AppContext,
+    db,
+    tasks: BackgroundTasks,
+    request: Request,
+    inviter: User,
+    email: str,
+    name: str,
+    password: str,
+    place: str,
+) -> tuple[User, bool]:
+    """The account to add to a library or organization: the one with ``email``, or a new one.
+
+    With email set up, a new account gets no password: it's emailed a link to choose its own (7 days).
+    Nobody else picks a password for it, so whoever added it can't sign in as that person, or later
+    receive another church's invite to the same address. Without email (a private server), a starting
+    password is needed, as before. Returns (account, whether an invite email went out).
+    """
+    ctx.limiter.hit(f"invite-user:{inviter.id}", *INVITES_PER_USER)
+    email = _norm_email(email)
+    if not auth.looks_like_email(email):
+        raise HTTPException(400, "That doesn't look like an email address")
+    member = db.scalar(select(User).where(User.email == email))
+    if member is not None:
+        return member, False
+    if not ctx.settings.email_enabled:
+        if not password:
+            raise HTTPException(400, "No account with that email. Give a starting password to create one.")
+        try:
+            return create_user(db, email, password, name.strip()), False
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+    if suppressions.is_suppressed(db, email):
+        raise HTTPException(400, suppressions.UNDELIVERABLE)
+    _email_rate(ctx, request, email)
+    try:
+        member = create_user(db, email, None, name.strip(), verified=False)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    token = issue_token(db, member, "invite")
+    subject, body = mail.invite_message(
+        ctx.settings,
+        inviter.name or inviter.email,
+        place,
+        mail.link(ctx.settings, f"/reset-password?token={token}&invite=1"),
+    )
+    tasks.add_task(mail.send, ctx.settings, email, subject, body)
+    count("auth.invited")
+    return member, True
+
+
 @router.post("/libraries/{library_id}/members", status_code=201)
 def add_member(
-    library_id: str, data: MemberIn, ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)
+    library_id: str,
+    data: MemberIn,
+    request: Request,
+    tasks: BackgroundTasks,
+    ctx: AppContext = Depends(get_ctx),
+    user: User | None = Depends(current_user),
 ):
     _server_only(ctx)
     _owner(ctx, user, library_id)
-    assert ctx.sessions
+    assert ctx.sessions and user
     with ctx.sessions() as db:
-        member = db.scalar(select(User).where(User.email == data.email.strip().lower()))
-        if member is None:
-            if not data.password:
-                raise HTTPException(400, "No account with that email. Give a starting password to create one.")
-            try:
-                member = create_user(db, data.email, data.password, data.name)
-            except ValueError as exc:
-                raise HTTPException(400, str(exc))
+        lib = db.get(Library, library_id)
+        member, invited = find_or_invite(
+            ctx, db, tasks, request, user, data.email, data.name, data.password,
+            f"the {lib.name if lib else 'Redlark'} library",
+        )
         org_id = orgs.library_org_id(db, library_id)
         if org_id:
             # Library members are always members of the library's organization.
@@ -730,7 +812,7 @@ def add_member(
         else:
             m.role = data.role
         db.commit()
-        return {**_user_out(member), "role": data.role}
+        return {**_user_out(member), "role": data.role, "invited": invited}
 
 
 @router.delete("/libraries/{library_id}/members/{user_id}", status_code=204)
@@ -817,14 +899,15 @@ def convert(data: ConvertIn):
 
 
 @router.post("/parse-song")
-async def parse_song(file: UploadFile = File(...)):
+async def parse_song(file: UploadFile = File(...), user: User | None = Depends(current_user)):
     """Read a song file (plain lyrics/chord sheet, ChordPro or OpenSong) to seed the new-song editor.
 
-    Nothing is saved: returns the metadata it found and the body as OpenSong lyrics text.
+    Nothing is saved: returns the metadata it found and the body as OpenSong lyrics text. Signed-in
+    people only (hosted), and only the first MB is read.
     """
     from ..exchange import song_from_file
 
-    content = await file.read()
+    content = await file.read(1_000_001)
     if len(content) > 1_000_000:
         raise HTTPException(413, "That file is too big to be a song")
     try:

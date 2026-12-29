@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
 import { api, printHtml, saveBlob } from '../lib/api'
+import { webLink } from '../lib/webLink'
 import { ALL_KEYS, isValidKey, keyOptions } from '../lib/chords'
 import { setLabel } from '../lib/setName'
 import type { ExportFormat, SetSummary, ViewMode } from '../lib/types'
@@ -179,10 +180,11 @@ async function copyTable() {
       const e = set.entries[i]
       const song = await preview.fetchSong(e.songId, false, e.libraryId)
       const order = i === set.entries.length - 1 ? 'R' : String(i + 1)
-      const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      const esc = (t: string) =>
+        t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
       rows.push(
         `<tr style="background:${i % 2 ? '#e9f7ff' : 'white'}"><td style="padding:3px 10px;text-align:center">${order}</td>` +
-          `<td style="padding:3px 10px"><a href="${esc(song.youtube_url)}" style="color:#185c81">${esc(e.title)}</a></td>` +
+          `<td style="padding:3px 10px"><a href="${esc(webLink(song.youtube_url))}" style="color:#185c81">${esc(e.title)}</a></td>` +
           `<td style="padding:3px 10px;text-align:center">${esc(e.key)}</td></tr>`,
       )
       plain.push(`${order}\t${e.title}\t${e.key}`)

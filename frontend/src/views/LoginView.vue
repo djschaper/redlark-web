@@ -11,6 +11,8 @@ const route = useRoute()
 // login / signup / forgot: forms. sent: "check your email". reset, verify and email: opened from an
 // emailed link (email: the link sent to a new sign-in email from the Account page).
 type Mode = 'login' | 'signup' | 'forgot' | 'sent' | 'reset' | 'verify' | 'email'
+// An invite (someone added you to a library) opens the same page to choose a first password.
+const invited = computed(() => route.query.invite === '1')
 const LINK_MODES: Record<string, Mode> = { 'reset-password': 'reset', 'verify-email': 'verify', 'confirm-email': 'email' }
 const mode = ref<Mode>(LINK_MODES[String(route.name)] ?? (route.query.forgot ? 'forgot' : 'login'))
 const email = ref('')
@@ -144,7 +146,10 @@ onMounted(() => {
     <form v-else class="login-card" @submit.prevent="submit">
       <h1><span class="brand-dot" aria-hidden="true"></span>Redlark</h1>
       <p v-if="mode === 'forgot'" class="login-text">Enter your account's email and we'll send you a link to choose a new password.</p>
-      <p v-if="mode === 'reset'" class="login-text">Choose a new password. You'll be signed out on your other devices.</p>
+      <p v-if="mode === 'reset' && invited" class="login-text">
+        Choose a password for your Redlark account. You'll use it with this email address to sign in.
+      </p>
+      <p v-else-if="mode === 'reset'" class="login-text">Choose a new password. You'll be signed out on your other devices.</p>
       <input
         v-if="mode !== 'reset'"
         v-model="email"

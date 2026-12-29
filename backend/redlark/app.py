@@ -25,6 +25,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     init_error_reporting(settings)
     app = FastAPI(title="Redlark", version=__version__)
     app.state.ctx = AppContext(settings)
+    from .security import install as install_protections
+
+    install_protections(app, settings)
 
     from .api import account, admin, attachments, feedback, library, orgs, reports, ses, sync
 

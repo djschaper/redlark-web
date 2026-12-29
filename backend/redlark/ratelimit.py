@@ -15,7 +15,10 @@ from collections import deque
 from fastapi import HTTPException, Request
 
 # (limit, window in seconds)
-LOGIN_FAILS_PER_EMAIL = (10, 15 * 60)
+# Wrong passwords for one email: from one network, then from everywhere together (so someone guessing
+# can't lock the real person out of their own phone with a handful of tries).
+LOGIN_FAILS_PER_EMAIL_IP = (10, 15 * 60)
+LOGIN_FAILS_PER_EMAIL = (100, 15 * 60)
 LOGIN_FAILS_PER_IP = (50, 15 * 60)
 EMAIL_SENDS_PER_EMAIL = (5, 60 * 60)
 EMAIL_SENDS_PER_IP = (20, 60 * 60)
@@ -68,6 +71,15 @@ class RateLimiter:
         """Check, then count this attempt."""
         self.check(key, limit, window)
         self.record(key)
+
+    def unrecord(self, key: str) -> None:
+        """Take back the latest hit on ``key`` (a try that turned out fine)."""
+        with self._lock:
+            hits = self._hits.get(key)
+            if hits:
+                hits.pop()
+                if not hits:
+                    del self._hits[key]
 
     def reset(self, key: str) -> None:
         with self._lock:

@@ -23,6 +23,11 @@ outbox: list[EmailMessage] | None = None
 
 
 def build(settings: Settings, to: str, subject: str, body: str) -> EmailMessage:
+    from .auth import looks_like_email
+
+    # One recipient only: an "address" like "a@x.org, b@y.org" would mail everyone in it.
+    if not looks_like_email(to):
+        raise ValueError("Not a single email address")
     msg = EmailMessage()
     msg["From"] = settings.mail_from
     msg["To"] = to
@@ -35,7 +40,12 @@ def build(settings: Settings, to: str, subject: str, body: str) -> EmailMessage:
 
 def send(settings: Settings, to: str, subject: str, body: str) -> None:
     """Send one plain-text email. Errors are logged, not raised (this runs after the response)."""
-    msg = build(settings, to, subject, body)
+    try:
+        msg = build(settings, to, subject, body)
+    except ValueError:
+        count("email.failed")
+        log.warning("Didn't send email to an invalid address (%s)", subject)
+        return
     if outbox is not None:
         outbox.append(msg)
         return
@@ -131,4 +141,18 @@ def email_changed_notice(settings: Settings, name: str, new_email: str, url: str
         f"Your Redlark account's sign-in email is now {new_email}. Emails from Redlark will go there from now on.\n\n"
         "If you didn't do this, contact Redlark right away so it can be changed back. "
         f"The contact address is on the privacy page:\n\n{url}\n",
+    )
+
+
+def invite_message(settings: Settings, inviter: str, place: str, url: str) -> tuple[str, str]:
+    """Sent to someone added to a library or organization who has no Redlark account yet."""
+    return (
+        f"{inviter} added you to {place} on Redlark",
+        "Hi,\n\n"
+        f"{inviter} added you to {place} on Redlark, a song library and set planner for worship teams. "
+        "Open this link to choose a password and sign in:\n\n"
+        f"{url}\n\n"
+        "The link works once and expires in 7 days. If it runs out, use Forgot password? on the sign-in page "
+        "with this email address.\n\n"
+        "If you don't know who this is, you can ignore this email.\n",
     )
