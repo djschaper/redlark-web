@@ -4,12 +4,13 @@
 import { computed, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import { api } from '../lib/api'
-import type { AdminOrg, AdminUser, OrgRole } from '../lib/types'
+import type { AdminOrg, AdminUser, BlockedEmail, OrgRole } from '../lib/types'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
 const users = ref<AdminUser[]>([])
 const orgs = ref<AdminOrg[]>([])
+const blocked = ref<BlockedEmail[]>([])
 const loaded = ref(false)
 const query = ref('')
 const isAdmin = computed(() => !!app.user?.is_admin)
@@ -17,7 +18,11 @@ const isAdmin = computed(() => !!app.user?.is_admin)
 async function load() {
   if (!isAdmin.value) return
   try {
-    ;[users.value, orgs.value] = await Promise.all([api.adminUsers(), api.adminOrgs()])
+    ;[users.value, orgs.value, blocked.value] = await Promise.all([
+      api.adminUsers(),
+      api.adminOrgs(),
+      api.adminBlockedEmails(),
+    ])
     loaded.value = true
   } catch (e) {
     app.fail(e)
@@ -58,6 +63,17 @@ function size(bytes: number): string {
 }
 
 const ROLE_NAMES: Record<OrgRole, string> = { member: 'Member', admin: 'Admin', owner: 'Owner' }
+
+// Addresses SES reported as bouncing for good or as complaining: Redlark doesn't email them.
+const BLOCK_REASONS: Record<BlockedEmail['reason'], string> = {
+  bounce: 'Bounced',
+  complaint: 'Marked as spam',
+}
+
+function allowEmail(b: BlockedEmail) {
+  if (!confirm(`Email ${b.email} again? If it still bounces or complains, SES reports it again.`)) return
+  run(() => api.adminAllowEmail(b.email), `Redlark will email ${b.email} again`)
+}
 
 // ---------------------------------------------------------------- new account
 const blank = () => ({
@@ -166,7 +182,7 @@ async function deleteAccount(u: AdminUser) {
       <p v-else-if="!isAdmin" class="muted">Only site admins can open this page.</p>
       <template v-else>
         <p class="muted admin-intro">
-          Everyone on this Redlark server. Redlark doesn't email anyone, so pass on starting and reset passwords yourself.
+          Everyone on this Redlark server. Redlark doesn't email starting or reset passwords set here, so pass them on yourself.
         </p>
 
         <h3>New account</h3>
@@ -313,6 +329,26 @@ async function deleteAccount(u: AdminUser) {
           </li>
           <li v-if="loaded && !orgs.length" class="muted">No organizations yet.</li>
         </ul>
+
+        <h3>
+          Blocked email addresses <span class="count">{{ blocked.length }}</span>
+        </h3>
+        <p class="muted admin-intro">
+          Amazon SES reported that email to these bounced for good or was marked as spam, so Redlark doesn't
+          send to them. People asking for an email there are told why it doesn't come.
+        </p>
+        <ul class="admin-list admin-blocked">
+          <li v-for="b in blocked" :key="b.email">
+            <div class="admin-user">
+              <div class="admin-user-head"><strong>{{ b.email }}</strong></div>
+              <span class="admin-meta">
+                {{ BLOCK_REASONS[b.reason] ?? b.reason }} · {{ day(b.created_at) }}<template v-if="b.detail"> · {{ b.detail }}</template>
+              </span>
+            </div>
+            <button class="btn secondary small" @click="allowEmail(b)">Allow again</button>
+          </li>
+          <li v-if="loaded && !blocked.length" class="muted">None. Every address is emailed as usual.</li>
+        </ul>
       </template>
     </div>
   </div>
@@ -403,6 +439,11 @@ async function deleteAccount(u: AdminUser) {
 .admin-meta {
   color: var(--text-2);
   font-size: 12px;
+}
+
+.admin-blocked li {
+  align-items: center;
+  gap: 10px;
 }
 
 .admin-actions,

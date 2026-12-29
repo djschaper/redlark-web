@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     smtp_username: str = ""
     smtp_password: str = ""
     smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    # Amazon SES bounce and complaint reports: the ARN of the SNS topic SES publishes them to, which
+    # posts them to /api/ses/notifications (several topics can be given, separated by commas). Empty
+    # turns that address off. Addresses that bounce for good or complain aren't emailed again.
+    ses_sns_topic_arn: str = ""
 
     @property
     def email_enabled(self) -> bool:

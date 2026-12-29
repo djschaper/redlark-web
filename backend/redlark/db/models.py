@@ -278,3 +278,15 @@ class Feedback(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped[User] = relationship()
+
+
+class EmailSuppression(Base):
+    """An address Redlark no longer emails, because Amazon SES reported that mail to it bounced for
+    good (it doesn't exist) or that someone marked a Redlark email as spam. Sending to such addresses
+    again would hurt Redlark's standing with SES. Site admins can allow one again on the Admin page."""
+
+    __tablename__ = "email_suppressions"
+    email: Mapped[str] = mapped_column(String(255), primary_key=True)
+    reason: Mapped[str] = mapped_column(String(16))  # "bounce" or "complaint"
+    detail: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

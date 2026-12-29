@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import admin
+from .. import admin, suppressions
 from ..accounts import remove_library_files
 from ..auth import set_password
 from ..context import AppContext
@@ -177,3 +177,24 @@ def delete_account(
     root = ctx.settings.server_attachments_dir()
     remove_library_files(root, plan.deleted_library_ids)
     return plan.out()
+
+
+# ---------------------------------------------------------------- addresses Redlark no longer emails
+
+
+@router.get("/email-suppressions")
+def list_suppressions(db: Session = Depends(_db)):
+    """Addresses SES reported as bouncing for good or complaining, newest first."""
+    return [suppressions.out(row) for row in suppressions.all_suppressed(db)]
+
+
+class EmailIn(BaseModel):
+    email: str
+
+
+@router.post("/email-suppressions/allow", status_code=204)
+def allow_email(data: EmailIn, db: Session = Depends(_db)):
+    """Email an address again (someone fixed their mailbox, or the complaint was a mistake)."""
+    if not suppressions.allow(db, data.email):
+        raise HTTPException(404, "That address isn't blocked")
+    db.commit()

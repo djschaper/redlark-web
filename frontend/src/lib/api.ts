@@ -3,6 +3,7 @@ import type {
   AdminUser,
   AppInfo,
   Attachment,
+  BlockedEmail,
   DeletePlan,
   ExportFormat,
   FeedbackItem,
@@ -228,6 +229,8 @@ export const api = {
     request<AdminOrg>('POST', `/api/admin/orgs/${enc(orgId)}/members`, data),
   adminDeletePlan: (id: string) => request<DeletePlan>('GET', `/api/admin/users/${enc(id)}/delete-plan`),
   adminDeleteUser: (id: string) => request<DeletePlan>('DELETE', `/api/admin/users/${enc(id)}`),
+  adminBlockedEmails: () => request<BlockedEmail[]>('GET', '/api/admin/email-suppressions'),
+  adminAllowEmail: (email: string) => request<void>('POST', '/api/admin/email-suppressions/allow', { email }),
 
   orgs: () => request<Org[]>('GET', '/api/orgs'),
   createOrg: (name: string) => request<Org>('POST', '/api/orgs', { name }),

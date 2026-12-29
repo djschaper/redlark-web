@@ -12,6 +12,7 @@ import Icon from './Icon.vue'
 import LibrarySelect from './LibrarySelect.vue'
 import ScrollTitle from './ScrollTitle.vue'
 import TagChips from './TagChips.vue'
+import WelcomeCard from './WelcomeCard.vue'
 
 const emit = defineEmits<{ preview: []; newSong: [] }>()
 
@@ -244,6 +245,7 @@ function toEntry(song: Row): SetEntry {
       </div>
       <button v-if="!usualSearch" class="search-reset" @click="resetSearch">Back to the usual search</button>
     </div>
+    <WelcomeCard v-if="!search.trim() && !allLibraries" />
     <div v-if="(app.songsLoading && !app.songs.length) || (loadingOthers && !filtered.length)" class="object-list"><div class="loader"></div></div>
     <div v-else-if="!app.libraryId" class="object-list empty-hint">
       <p>No library yet.</p>

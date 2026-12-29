@@ -159,6 +159,14 @@ export interface AdminUser {
 }
 
 /** An organization as the admin page lists it, with what's in it. */
+/** An address Redlark no longer emails, from SES bounce and complaint reports (Admin page). */
+export interface BlockedEmail {
+  email: string
+  reason: 'bounce' | 'complaint'
+  detail: string
+  created_at: string | null
+}
+
 export interface AdminOrg {
   id: string
   name: string
