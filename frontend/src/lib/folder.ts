@@ -264,8 +264,30 @@ export interface FolderChanges {
   removed: Omit<FolderFile, 'text'>[]
 }
 
-// Files skipped when looking for new ones: hidden files and what file managers leave behind.
-const IGNORED = /^(\.|~\$)|^(desktop\.ini|thumbs\.db)$|\.(tmp|bak|swp)$/i
+// Files skipped when looking for new ones: hidden files, what file managers leave behind, and the
+// .crswap file Chrome and Edge write next to a file while saving it (left behind if the app is closed
+// in the middle of a save).
+const IGNORED = /^(\.|~\$)|^(desktop\.ini|thumbs\.db)$|\.(tmp|bak|swp|crswap)$/i
+// The folders Redlark makes in a library's folder.
+const LIBRARY_PARTS = new Set(['songs', 'sets', 'attachments'])
+// While saving, .redlark/index.json is written again at most this often, so a save cut short (the app
+// closed or reloaded) carries on from where it stopped, in the same folders, instead of starting over.
+const SAVE_EVERY_MS = 3000
+
+/** Thrown by a FolderStore asked to stop (``shouldStop``) in the middle of a save. */
+export class FolderSaveStopped extends Error {
+  constructor() {
+    super('Saving into the folder was stopped')
+    this.name = 'FolderSaveStopped'
+  }
+}
+
+/** What the server says a library's folder holds (GET .../folder), enough to recognise it. */
+export interface LibraryLayout {
+  songs: { file: string; text: string }[]
+  sets: { file: string; text: string }[]
+  attachments: { file: string }[]
+}
 // A song or set file larger than this isn't read (it's not a song).
 const MAX_TEXT_BYTES = 2_000_000
 
@@ -279,6 +301,12 @@ const INDEX_PATH = `${META_FOLDER}/${INDEX_FILE}`
 export class FolderStore implements DeviceStore {
   private places = new Map<string, string>()
   private dirty = false
+  private savedAt = Date.now()
+
+  /** Asked before each file is written: true stops the save (it throws FolderSaveStopped). */
+  shouldStop: () => boolean = () => false
+  /** Told how far ``writeTexts`` has got. */
+  onProgress: (done: number, total: number) => void = () => {}
 
   readonly root: FileSystemDirectoryHandle
   readonly index: FolderIndex
@@ -327,6 +355,7 @@ export class FolderStore implements DeviceStore {
   }
 
   async put(request: RequestInfo | URL, response: Response): Promise<void> {
+    this.checkStop()
     const key = this.key(request)
     const before = this.index.answers[key]
     const placed = this.places.get(key)
@@ -343,6 +372,7 @@ export class FolderStore implements DeviceStore {
     if (before && before.path !== entry.path) await removeFile(this.root, before.path)
     this.index.answers[key] = entry
     this.dirty = true
+    await this.saveSoon()
   }
 
   async delete(request: RequestInfo | URL): Promise<boolean> {
@@ -362,6 +392,10 @@ export class FolderStore implements DeviceStore {
   /**
    * Write a library's song and set files into its folder, and remove ones it no longer has. Files in
    * ``hold`` (edited or removed in the folder, waiting on the user) are left as they are.
+   *
+   * The index notes the folder before the first file is written, and each file as it's written, so
+   * a save cut short (the app closed, say) leaves the folder known to Redlark: the next save carries
+   * on in the same folder and skips files that are already right.
    */
   async writeTexts(
     libraryId: string,
@@ -378,17 +412,46 @@ export class FolderStore implements DeviceStore {
       if (path in old) texts[path] = old[path]
       if (path in oldIds) ids[path] = oldIds[path]
     }
-    for (const f of files) {
+    // Meanwhile the index lists what's in the folder now: the files written before, then each new one.
+    const inFolder = (path: string) => path.startsWith(`${folder}/`)
+    const progress: LibraryFiles = {
+      folder,
+      texts: Object.fromEntries(Object.entries(old).filter(([p]) => inFolder(p))),
+      ids: Object.fromEntries(Object.entries(oldIds).filter(([p]) => inFolder(p))),
+    }
+    this.index.libraries[libraryId] = progress
+    this.dirty = true
+    if (before?.folder !== folder) await this.save() // the folder is Redlark's from here on
+    const todo = files.filter((f) => !hold.has(`${folder}/${f.file}`))
+    let done = 0
+    this.onProgress(0, todo.length)
+    for (const f of todo) {
       const path = `${folder}/${f.file}`
-      if (hold.has(path)) continue
       const hash = hashText(f.text)
       texts[path] = hash
       if (f.id) ids[path] = f.id
-      if (old[path] !== hash) await writeFile(this.root, path, f.text)
+      if (old[path] !== hash && !(old[path] === undefined && (await this.holdsText(path, hash)))) {
+        this.checkStop()
+        await writeFile(this.root, path, f.text)
+      }
+      progress.texts[path] = hash
+      if (f.id) progress.ids![path] = f.id
+      this.dirty = true
+      this.onProgress(++done, todo.length)
+      await this.saveSoon()
     }
     for (const path of Object.keys(old)) if (!(path in texts)) await removeFile(this.root, path)
     this.index.libraries[libraryId] = { folder, texts, ids }
     this.dirty = true
+  }
+
+  /** The file is there with this text already (written by a save that was cut short). */
+  private async holdsText(path: string, hash: string): Promise<boolean> {
+    try {
+      return hashText(await (await readFile(this.root, path)).text()) === hash
+    } catch {
+      return false
+    }
   }
 
   /** Have the next ``writeTexts`` write this file again, even if Redlark's version hasn't changed. */
@@ -407,6 +470,13 @@ export class FolderStore implements DeviceStore {
     const changes: FolderChanges = { edited: [], added: [], removed: [] }
     const lib = this.index.libraries[libraryId]
     if (!lib) return changes
+    // The whole library folder gone (deleted or moved by the user) isn't every song deleted: it's
+    // written again.
+    if (!(await this.exists(lib.folder))) {
+      for (const path of Object.keys(lib.texts)) lib.texts[path] = ''
+      this.dirty = true
+      return changes
+    }
     const kindOf = (file: string): 'song' | 'set' => (file.startsWith('Sets/') ? 'set' : 'song')
     for (const [path, hash] of Object.entries(lib.texts)) {
       if (!hash) continue // to be written again (rewrite)
@@ -460,11 +530,16 @@ export class FolderStore implements DeviceStore {
   }
 
   /**
-   * One folder name per library. A library keeps the folder it already has unless it was renamed. A
-   * new one never goes into a folder that already holds files Redlark didn't write (an OpenSong
-   * folder of the user's own, say): it gets " (2)" and so on instead.
+   * One folder name per library. A library keeps the folder it already has unless it was renamed or
+   * the folder is gone. A new one never goes into a folder that already holds files Redlark didn't
+   * write (an OpenSong folder of the user's own, say): it gets " (2)" and so on instead. ``ours`` can
+   * say that such a folder is this library's after all (its files are all Redlark's, from a save
+   * whose index never got written), so the library goes back into it.
    */
-  async folderNames(libraries: { id: string; name: string }[]): Promise<Record<string, string>> {
+  async folderNames(
+    libraries: { id: string; name: string }[],
+    ours?: (libraryId: string, folder: string) => Promise<boolean>,
+  ): Promise<Record<string, string>> {
     const tracked = new Set(Object.values(this.index.libraries).map((l) => l.folder.toLowerCase()))
     const used = new Set<string>()
     const out: Record<string, string> = {}
@@ -472,19 +547,63 @@ export class FolderStore implements DeviceStore {
       const base = safeFolderName(lib.name)
       const current = this.index.libraries[lib.id]?.folder
       const fits = (name: string) => name === base || (name.startsWith(`${base} (`) && name.endsWith(')'))
-      if (current && fits(current) && !used.has(current.toLowerCase())) {
+      if (current && fits(current) && !used.has(current.toLowerCase()) && (await this.exists(current))) {
         out[lib.id] = current
         used.add(current.toLowerCase())
         continue
       }
-      let name = base
-      for (let n = 2; used.has(name.toLowerCase()) || (!tracked.has(name.toLowerCase()) && (await this.holdsFiles(name))); n++) {
-        name = `${base} (${n})`
+      const taken = async (name: string) => {
+        if (used.has(name.toLowerCase())) return true
+        if (name.toLowerCase() === current?.toLowerCase()) return false // its own folder, deleted meanwhile
+        if (tracked.has(name.toLowerCase())) return false // a folder Redlark wrote
+        if (!(await this.holdsFiles(name))) return false
+        return !(ours && (await ours(lib.id, name).catch(() => false)))
       }
+      let name = base
+      for (let n = 2; await taken(name); n++) name = `${base} (${n})`
       out[lib.id] = name
       used.add(name.toLowerCase())
     }
     return out
+  }
+
+  /**
+   * The folder holds nothing but files Redlark would write for this library: Songs, Sets and
+   * Attachments, where every song and set file has the server's text and every song file is one of
+   * the library's. (Such a folder is left when a save is cut short before the index is written.)
+   */
+  async onlyHolds(name: string, layout: LibraryLayout): Promise<boolean> {
+    const texts = new Map([...layout.songs, ...layout.sets].map((f) => [f.file.toLowerCase(), hashText(f.text)]))
+    const attached = new Set(layout.attachments.map((a) => a.file.toLowerCase()))
+    let dir: FileSystemDirectoryHandle
+    try {
+      dir = await this.root.getDirectoryHandle(name)
+    } catch {
+      return false
+    }
+    for await (const entry of (dir as unknown as ListedFolder).values()) {
+      if (IGNORED.test(entry.name)) continue
+      if (entry.kind !== 'directory' || !LIBRARY_PARTS.has(entry.name.toLowerCase())) return false
+      const part = await dir.getDirectoryHandle(entry.name)
+      const isAttachments = entry.name.toLowerCase() === 'attachments'
+      for await (const inner of (part as unknown as ListedFolder).values()) {
+        if (IGNORED.test(inner.name)) continue
+        if (!isAttachments) {
+          if (inner.kind !== 'file') return false
+          const want = texts.get(`${entry.name}/${inner.name}`.toLowerCase())
+          if (!want || hashText(await (await (await part.getFileHandle(inner.name)).getFile()).text()) !== want) return false
+          continue
+        }
+        // Attachments/<song>/<file>
+        if (inner.kind !== 'directory') return false
+        const song = await part.getDirectoryHandle(inner.name)
+        for await (const file of (song as unknown as ListedFolder).values()) {
+          if (IGNORED.test(file.name)) continue
+          if (file.kind !== 'file' || !attached.has(`attachments/${inner.name}/${file.name}`.toLowerCase())) return false
+        }
+      }
+    }
+    return true
   }
 
   private async holdsFiles(name: string): Promise<boolean> {
@@ -497,6 +616,15 @@ export class FolderStore implements DeviceStore {
     return false
   }
 
+  private async exists(name: string): Promise<boolean> {
+    try {
+      await folderAt(this.root, parts(name), false)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   /** Library ids with files in the folder. */
   libraryIds(): string[] {
     return Object.keys(this.index.libraries)
@@ -504,7 +632,22 @@ export class FolderStore implements DeviceStore {
 
   async save(): Promise<void> {
     if (!this.dirty) return
-    await writeFile(this.root, INDEX_PATH, JSON.stringify(this.index))
     this.dirty = false
+    this.savedAt = Date.now()
+    try {
+      await writeFile(this.root, INDEX_PATH, JSON.stringify(this.index))
+    } catch (e) {
+      this.dirty = true
+      throw e
+    }
+  }
+
+  /** Write the index if it's been a few seconds, so a save cut short loses little. */
+  private async saveSoon(): Promise<void> {
+    if (this.dirty && Date.now() - this.savedAt >= SAVE_EVERY_MS) await this.save()
+  }
+
+  private checkStop(): void {
+    if (this.shouldStop()) throw new FolderSaveStopped()
   }
 }

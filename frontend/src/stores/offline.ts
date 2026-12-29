@@ -20,6 +20,7 @@ import {
   type StorageUse,
 } from '../lib/offline'
 import {
+  FolderSaveStopped,
   FolderStore,
   folderAccess,
   folderSupported,
@@ -31,6 +32,7 @@ import {
   type DeviceStore,
   type FolderFile,
   type FolderState,
+  type LibraryLayout,
 } from '../lib/folder'
 import type { AppInfo, LibraryInfo, SetSummary, SongPayload, SongSetData, SongSummary } from '../lib/types'
 import { useAppStore } from './app'
@@ -49,6 +51,8 @@ const OFFLINE_MODES: OfflineMode[] = ['off', 'sheets', 'all']
 export const DEFAULT_OFFLINE_MODE: OfflineMode = 'sheets'
 // Saving again when the app is opened or comes back online, at most this often.
 const REFRESH_EVERY_MS = 10 * 60 * 1000
+// One save at a time across every Redlark window and tab on this device (they share the folder).
+const SAVE_LOCK = 'redlark-save'
 
 /** One library as saved on this device, for Settings. */
 export interface SavedLibrary {
@@ -205,6 +209,11 @@ async function syncLibraryFolder(
   // What the server has now, by id, to tell whether Redlark changed a file since it was written.
   const serverHash = new Map<string, string>()
   for (const f of [...bundle.songs, ...bundle.sets]) serverHash.set(f.id, hashText(f.text))
+  // A file that already holds what the server has isn't a change made in the folder: Redlark wrote it
+  // in a save that was cut short before the index noted it.
+  const serverFiles = new Map([...bundle.songs, ...bundle.sets].map((f) => [`${name}/${f.file}`, hashText(f.text)]))
+  changes.added = changes.added.filter((f) => serverFiles.get(f.path) !== hashText(f.text))
+  changes.edited = changes.edited.filter((f) => !(f.id && serverHash.get(f.id) === hashText(f.text)))
   const questions: FolderQuestion[] = []
   const hold = new Set<string>()
   const send: FolderChangesIn = { songs: [], sets: [], delete_songs: [], delete_sets: [] }
@@ -319,6 +328,11 @@ export const useOfflineStore = defineStore('offline', () => {
   // Changes in the folder that wait on the user, and what they chose (used on the next save).
   const folderQuestions = ref<FolderQuestion[]>([])
   const folderChoices = new Map<string, FolderChoice>()
+  // How far the save under way has got, for the Libraries page.
+  const progress = ref('')
+  let savingName = ''
+  let running: Promise<void> | null = null
+  let stopping = false
   let lastRun = 0
   let started = false
 
@@ -371,6 +385,45 @@ export const useOfflineStore = defineStore('offline', () => {
     lastRun = Date.now()
     saving.value = true
     lastError.value = ''
+    progress.value = ''
+    running = withSaveLock(() => save(userId))
+    try {
+      await running
+    } finally {
+      running = null
+      stopping = false
+      saving.value = false
+      progress.value = ''
+      storage.value = await storageUse().catch(() => null)
+    }
+  }
+
+  /**
+   * Run a save while holding the device-wide save lock, so two Redlark windows never save into the
+   * same folder at once. When another window is saving, this one leaves it to that one.
+   */
+  async function withSaveLock(run: () => Promise<void>): Promise<void> {
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+    if (!locks) return run()
+    await locks.request(SAVE_LOCK, { ifAvailable: true }, async (lock) => {
+      if (!lock) {
+        lastRun = 0 // try again next time the app is opened
+        return
+      }
+      await run()
+    })
+  }
+
+  /** Stop the save under way, if any, at the next file (what's written so far is kept). */
+  async function stopSaving() {
+    if (!running) return
+    stopping = true
+    await running.catch(() => undefined)
+  }
+
+  async function save(userId: string) {
+    const app = useAppStore()
+    let folder: FolderStore | null | 'blocked' = null
     try {
       // A different account on this device: start from nothing, so nobody sees another's library.
       if (readJson<string>(LS_USER) !== userId) {
@@ -381,8 +434,14 @@ export const useOfflineStore = defineStore('offline', () => {
         write(LS_USER, JSON.stringify(userId))
       }
       // The storage folder, when one is picked and Redlark may use it; else the browser's own storage.
-      const folder = await openFolder(userId)
+      folder = await openFolder(userId)
       if (folder === 'blocked') return
+      if (folder) {
+        folder.shouldStop = () => stopping
+        folder.onProgress = (done, total) => {
+          if (total) progress.value = `Saving ${savingName} into the folder: ${done} of ${total} songs and sets`
+        }
+      }
       const target = folder ? 'folder' : 'browser'
       let libInfo = readJson<Record<string, LibrarySaved>>(LS_LIBRARIES) ?? {}
       if (readJson<string>(LS_TARGET) !== target) libInfo = {}
@@ -409,8 +468,17 @@ export const useOfflineStore = defineStore('offline', () => {
           .filter((l) => l.shared_sets_id)
           .map((l) => ({ id: l.shared_sets_id!, name: l.org_name ? `${l.org_name} - All libraries` : 'All libraries' })),
       ].filter((l, i, all) => all.findIndex((x) => x.id === l.id) === i)
-      const folderNames = folder ? await folder.folderNames(folderLibraries) : {}
+      // A folder left by a save that was cut short before Redlark noted it, holding only this library's
+      // files as the server has them, is this library's folder (not the user's own, to keep out of).
+      const ours = async (id: string, name: string) => {
+        const lib = folderLibraries.find((l) => l.id === id)
+        if (!lib || !(folder instanceof FolderStore)) return false
+        const layout = (await (await fetchFolder(lib as LibraryInfo, '')).json()) as LibraryLayout
+        return folder.onlyHolds(name, layout)
+      }
+      const folderNames = folder ? await folder.folderNames(folderLibraries, ours) : {}
       for (const lib of libraries) {
+        if (stopping) throw new FolderSaveStopped()
         const mode = libraryMode(lib.id)
         if (mode === 'off') {
           await forgetLibrary(reads, lib.id)
@@ -419,6 +487,8 @@ export const useOfflineStore = defineStore('offline', () => {
           continue
         }
         const base = libraryBase(lib.id)
+        savingName = lib.name
+        if (folder) progress.value = `Saving ${lib.name} into the folder`
         // The folder's own changes first, so what's saved next already has them.
         let folderSaved: LibrarySaved['folder']
         if (folder) {
@@ -448,6 +518,8 @@ export const useOfflineStore = defineStore('offline', () => {
         libraries.filter((l) => l.shared_sets_id && libraryMode(l.id) !== 'off').map((l) => l.shared_sets_id!),
       )
       for (const id of shared) {
+        if (stopping) throw new FolderSaveStopped()
+        savingName = folderNames[id] ?? 'All libraries'
         await saveRead<SetSummary[]>(reads, `${libraryBase(id)}/sets`)
         const lib = { id, name: 'All libraries' } as LibraryInfo
         let folderSaved: LibrarySaved['folder']
@@ -472,7 +544,12 @@ export const useOfflineStore = defineStore('offline', () => {
       if (folder) for (const id of folder.libraryIds()) if (!known(id) || !libInfo[id]) await folder.forgetTexts(id)
       write(LS_LIBRARIES, JSON.stringify(libInfo))
       write(LS_TARGET, JSON.stringify(target))
-      failed += await inBatches([...wantedFiles], 2, (url) => saveFile(files, url))
+      if (folder && wantedFiles.size) progress.value = 'Saving sheet music and recordings into the folder'
+      failed += await inBatches([...wantedFiles], 2, async (url) => {
+        if (stopping) throw new FolderSaveStopped()
+        await saveFile(files, url)
+      })
+      if (stopping) throw new FolderSaveStopped()
       await pruneFiles(files, wantedFiles)
       if (folder) {
         await folder.save()
@@ -488,14 +565,15 @@ export const useOfflineStore = defineStore('offline', () => {
       saved.value = { at: new Date().toISOString(), libraries: saves, files: wantedFiles.size }
       write(LS_SAVED, JSON.stringify(saved.value))
       if (failed) lastError.value = `${failed} item${failed === 1 ? '' : 's'} couldn't be saved. Redlark tries again later.`
-    } catch {
+    } catch (e) {
+      if (e instanceof FolderSaveStopped || stopping) return
       lastError.value =
         folderState.value === 'ready'
           ? `Couldn't save the latest songs and sets into the folder ${folderName.value} just now. Redlark tries again later.`
           : "Couldn't save the latest songs and sets just now. Redlark tries again when it's back online."
     } finally {
-      saving.value = false
-      storage.value = await storageUse().catch(() => null)
+      // What was written so far stays known to Redlark, so the next save carries on from there.
+      if (folder instanceof FolderStore) await folder.save().catch(() => undefined)
     }
   }
 
@@ -535,6 +613,7 @@ export const useOfflineStore = defineStore('offline', () => {
     if (!app.user) return
     const handle = await pickFolder()
     if (!handle) return
+    await stopSaving()
     await saveFolder({ handle, userId: app.user.id })
     folderName.value = handle.name
     folderState.value = 'ready'
@@ -546,7 +625,9 @@ export const useOfflineStore = defineStore('offline', () => {
     const choice = await loadFolder()
     if (!choice) return
     folderState.value = await folderAccess(choice.handle, true).catch(() => 'missing' as const)
-    if (folderState.value === 'ready') await refresh(true)
+    if (folderState.value !== 'ready') return
+    await stopSaving()
+    await refresh(true)
   }
 
   /** The user's answer to a change in the folder that waits on them; saves again to use it. */
@@ -558,6 +639,7 @@ export const useOfflineStore = defineStore('offline', () => {
 
   /** Back to the browser's own storage. The folder and its files stay as they are. */
   async function useBrowserStorage() {
+    await stopSaving()
     await forgetFolder()
     folderName.value = ''
     folderState.value = 'none'
@@ -565,6 +647,7 @@ export const useOfflineStore = defineStore('offline', () => {
   }
 
   async function clear() {
+    await stopSaving()
     await clearOfflineData()
     // On sign out, this device stops using the folder (its files stay there).
     await forgetFolder()
@@ -584,7 +667,7 @@ export const useOfflineStore = defineStore('offline', () => {
   }
 
   return {
-    supported, online, fromDevice, saving, saved, storage, lastError, showingSaved, folderName, folderState,
+    supported, online, fromDevice, saving, progress, saved, storage, lastError, showingSaved, folderName, folderState,
     folderQuestions, answerFolder,
     libraryMode, setLibraryMode, start, refresh, clear, loadStorage,
     checkFolder, chooseFolder, allowFolder, useBrowserStorage,
