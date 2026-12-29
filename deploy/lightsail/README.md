@@ -238,6 +238,17 @@ and passwords don't go to Sentry; they hold the error, where in the code it happ
 address. Browser errors go through the server (`/api/client-errors`, limited to a few a minute per
 address), so they use the same DSN.
 
+What Sentry gets:
+
+- **Issues (these email you):** crashes, errors from people's browsers, and anything the server
+  logs as an error, such as an email that couldn't be sent or a failed health check.
+- **Logs:** the server's warnings and errors. Routine lines and the access log (which lists every
+  request with its IP address) stay in `docker compose logs app` only.
+- **Metrics:** counts of sign-ins (`auth.login`, by result), sign-ups, password reset requests,
+  emails sent and failed, songs and sets saved, exports (by format) and browser errors.
+
+Email addresses and link tokens are replaced with `[email]` and `[Filtered]` before anything is sent.
+
 ## 8. Email with Amazon SES (account confirmation and password reset)
 
 Optional. Without it Redlark works as before: sign-up signs in right away, and a forgotten password

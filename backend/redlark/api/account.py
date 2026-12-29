@@ -29,6 +29,7 @@ from ..auth import (
 from ..context import AppContext
 from ..db.models import ROLES, Library, Membership, Organization, User
 from ..local_settings import LocalLibrary, LocalSettings
+from ..monitoring import count
 from .deps import current_user, get_ctx, optional_user, session_token
 
 router = APIRouter(prefix="/api", tags=["account"])
@@ -106,6 +107,7 @@ def login(data: LoginIn, request: Request, response: Response, ctx: AppContext =
         if user is None:
             lim.record(f"login-email:{email}")
             lim.record(f"login-ip:{ip}")
+            count("auth.login", result="wrong_password")
             raise HTTPException(401, "Incorrect email or password")
         if user.disabled_at is not None:
             raise HTTPException(403, "This account is turned off. Ask your Redlark admin to turn it back on.")
@@ -113,6 +115,7 @@ def login(data: LoginIn, request: Request, response: Response, ctx: AppContext =
             # 403 (not 401): the page then offers to send the confirmation email again.
             raise HTTPException(403, "Please confirm your email address first. Open the link in the email we sent you.")
         lim.reset(f"login-email:{email}")
+        count("auth.login", result="ok")
         sess = start_session(db, user, ctx.settings.session_days)
         _set_cookie(response, ctx, sess.token)
         # The token is also returned so the desktop app can sync with this account.
@@ -170,6 +173,7 @@ def signup(
         org = orgs.create_org(db, f"{user.name}'s organization", user)
         orgs.create_library(db, org.id, data.library_name or f"{user.name}'s library", user)
         db.commit()
+        count("auth.signup")
         if email_on:
             _send_link(ctx, tasks, user, "verify", "/verify-email", mail.verify_message)
             response.status_code = 202
@@ -242,6 +246,7 @@ def forgot_password(data: EmailIn, request: Request, tasks: BackgroundTasks, ctx
         user = db.scalar(select(User).where(User.email == email))
     if user is not None:
         _send_link(ctx, tasks, user, "reset", "/reset-password", mail.reset_message)
+        count("auth.password_reset_requested")
     return {"ok": True}
 
 
