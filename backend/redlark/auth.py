@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -66,22 +67,26 @@ def replace_password(db: Session, user: User, password: str, keep_session: str |
         raise ValueError("Password must be at least 8 characters")
     user.password_hash = hash_password(password)
     end_other_sessions(db, user, keep_session)
-    db.execute(delete(EmailToken).where(EmailToken.user_id == user.id, EmailToken.purpose == "reset"))
+    # A new password also cancels an email change waiting for its link, in case someone else asked for it.
+    db.execute(
+        delete(EmailToken).where(EmailToken.user_id == user.id, EmailToken.purpose.in_(("reset", "email_change")))
+    )
     db.flush()
     return user
 
 
 # ---------------------------------------------------------------- links sent by email
 
-TOKEN_HOURS = {"verify": 48, "reset": 1}
+TOKEN_HOURS = {"verify": 48, "reset": 1, "email_change": 24}
 
 
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def issue_token(db: Session, user: User, purpose: str) -> str:
-    """A new single-use link token for ``user``. Earlier unused ones for the same purpose stop working."""
+def issue_token(db: Session, user: User, purpose: str, new_email: str | None = None) -> str:
+    """A new single-use link token for ``user``. Earlier unused ones for the same purpose stop working.
+    ``new_email`` is the address an "email_change" link switches the account to."""
     now = datetime.now(UTC)
     db.execute(
         delete(EmailToken).where(
@@ -97,26 +102,102 @@ def issue_token(db: Session, user: User, purpose: str) -> str:
             purpose=purpose,
             created_at=now,
             expires_at=now + timedelta(hours=TOKEN_HOURS[purpose]),
+            new_email=new_email,
         )
     )
     db.flush()
     return token
 
 
-def use_token(db: Session, token: str, purpose: str) -> User | None:
-    """The user a link token is for, marking it used; None if it's unknown, used or expired."""
+def _aware(when: datetime) -> datetime:
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
+def _take_token(db: Session, token: str, purpose: str) -> EmailToken | None:
+    """The link token's row, marking it used; None if it's unknown, used, expired or for another purpose."""
     if not token:
         return None
     row = db.scalar(select(EmailToken).where(EmailToken.token_hash == _token_hash(token)))
     if row is None or row.purpose != purpose or row.used_at is not None:
         return None
     now = datetime.now(UTC)
-    expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
-    if expires < now:
+    if _aware(row.expires_at) < now:
         return None
     row.used_at = now
     db.flush()
-    return db.get(User, row.user_id)
+    return row
+
+
+def use_token(db: Session, token: str, purpose: str) -> User | None:
+    """The user a link token is for, marking it used; None if it's unknown, used or expired."""
+    row = _take_token(db, token, purpose)
+    return db.get(User, row.user_id) if row else None
+
+
+# ---------------------------------------------------------------- changing your sign-in email
+
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
+def looks_like_email(email: str) -> bool:
+    return len(email) <= 255 and bool(_EMAIL.match(email))
+
+
+def email_in_use(db: Session, email: str, by_other_than: str | None = None) -> bool:
+    user = db.scalar(select(User).where(User.email == normalize_email(email)))
+    return user is not None and user.id != by_other_than
+
+
+def pending_email_change(db: Session, user: User) -> EmailToken | None:
+    """The email change waiting for its link to be opened, if any (only the newest one works)."""
+    now = datetime.now(UTC)
+    rows = db.scalars(
+        select(EmailToken).where(
+            EmailToken.user_id == user.id, EmailToken.purpose == "email_change", EmailToken.used_at.is_(None)
+        )
+    ).all()
+    live = [r for r in rows if _aware(r.expires_at) >= now and r.new_email]
+    return max(live, key=lambda r: _aware(r.created_at), default=None)
+
+
+def cancel_email_change(db: Session, user: User) -> None:
+    db.execute(
+        delete(EmailToken).where(
+            EmailToken.user_id == user.id, EmailToken.purpose == "email_change", EmailToken.used_at.is_(None)
+        )
+    )
+    db.flush()
+
+
+def change_email(db: Session, user: User, new_email: str) -> str:
+    """Make ``new_email`` the account's sign-in email (confirmed, since the change came from a link sent
+    there or from the server's admin). Cancels any other change waiting for its link. Raises
+    ``ValueError`` if it doesn't look like an email or another account has it. Returns the old address."""
+    new_email = normalize_email(new_email)
+    if not looks_like_email(new_email):
+        raise ValueError("That doesn't look like an email address")
+    if email_in_use(db, new_email, by_other_than=user.id):
+        raise ValueError(f"{new_email} already has a Redlark account")
+    old = user.email
+    user.email = new_email
+    user.email_verified_at = datetime.now(UTC)
+    cancel_email_change(db, user)
+    db.flush()
+    return old
+
+
+def use_email_change_token(db: Session, token: str) -> tuple[User, str] | None:
+    """The user and new address an emailed change link is for, marking it used; None if the link is
+    unknown, used or expired. The caller checks the address is still free and makes the change."""
+    row = _take_token(db, token, "email_change")
+    if row is None or not row.new_email:
+        return None
+    user = db.get(User, row.user_id)
+    return (user, row.new_email) if user else None
 
 
 def authenticate(db: Session, email: str, password: str) -> User | None:

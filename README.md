@@ -96,6 +96,7 @@ redlark create-user EMAIL --library "Church name" [--org "Org name"] [--admin]
 redlark set-admin EMAIL [--remove]   # site admin: sees every library and the Admin page
 redlark delete-user EMAIL [--yes]   # also deletes organizations it's the only member of
 redlark set-password EMAIL                          # reset a password by hand (when email isn't set up)
+redlark set-email EMAIL NEW_EMAIL                   # change someone's sign-in email by hand (users change their own on the Account page)
 redlark set-org-storage "Org name or id" MB|0|default   # one organization's song file space
 redlark upload-library OPENSONG_FOLDER LIBRARY_ID   # bulk copy into a hosted library
 ```
@@ -154,8 +155,10 @@ installs the app in Chromium, stops the server and checks that sets and songs st
 **Email.** With `PUBLIC_URL`, `MAIL_FROM` and `SMTP_HOST` set, new sign-ups confirm their email
 address before they can log in (accounts made by an owner or with `create-user` don't need to), and
 the log-in page offers **Forgot password?**. Links work once; confirmation links last 48 hours and
-reset links 1 hour. Without email, sign-up signs in right away and passwords are reset with
-`redlark set-password`, as before.
+reset links 1 hour. The Account page's **Change email** checks the password, sends a link (24 hours)
+to the new address and a note to the current one, and switches the account when the link is opened.
+Without email, sign-up signs in right away, passwords are reset with `redlark set-password` and
+sign-in emails are changed with `redlark set-email`.
 
 **Rate limits** are counted in the app process (one uvicorn worker), by the address uvicorn gets
 from `--proxy-headers`. Behind Caddy that is the visitor's address; Caddy replaces any

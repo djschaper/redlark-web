@@ -14,6 +14,9 @@ hasn't opened What's new since.
 -->
 
 ## 2026-12-29
+- **Change your sign-in email.** On the Account page, pick Change email and enter the new address and
+  your password. Redlark emails a link to the new address, and you sign in with it once you open the
+  link. Your current address gets a note about it too.
 - **Saving into your folder, fixed.** Redlark no longer makes extra copies of a library, like
   "Archive (2)", when it's closed in the middle of saving into the folder you chose: it carries on
   where it stopped. Libraries > This device shows how far a save has got, and Change folder works

@@ -48,7 +48,8 @@ class UserSession(Base):
 
 
 class EmailToken(Base):
-    """A single-use link sent by email: confirm an account ("verify") or reset a password ("reset").
+    """A single-use link sent by email: confirm an account ("verify"), reset a password ("reset") or
+    switch the account to a new sign-in email ("email_change", sent to the new address).
     Only a hash of the token is kept, so the table alone can't be used to open the links."""
 
     __tablename__ = "email_tokens"
@@ -59,6 +60,8 @@ class EmailToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # "email_change" links only: the address the account switches to when the link is opened.
+    new_email: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
 
 
 class Library(Base):

@@ -17,7 +17,7 @@ const route = useRoute()
 const router = useRouter()
 const ready = ref(false)
 // Pages for signing in, which need no account and show no header.
-const ACCOUNT_PAGES = new Set(['login', 'verify-email', 'reset-password'])
+const ACCOUNT_PAGES = new Set(['login', 'verify-email', 'reset-password', 'confirm-email'])
 const accountPage = computed(() => ACCOUNT_PAGES.has(String(route.name)))
 
 // Dark mode also on <html>, so the page behind the app, scrollbars and form controls match.

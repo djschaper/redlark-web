@@ -8,11 +8,11 @@ const app = useAppStore()
 const router = useRouter()
 const route = useRoute()
 
-// login / signup / forgot: forms. sent: "check your email". reset and verify: opened from an emailed link.
-type Mode = 'login' | 'signup' | 'forgot' | 'sent' | 'reset' | 'verify'
-const mode = ref<Mode>(
-  route.name === 'reset-password' ? 'reset' : route.name === 'verify-email' ? 'verify' : route.query.forgot ? 'forgot' : 'login',
-)
+// login / signup / forgot: forms. sent: "check your email". reset, verify and email: opened from an
+// emailed link (email: the link sent to a new sign-in email from the Account page).
+type Mode = 'login' | 'signup' | 'forgot' | 'sent' | 'reset' | 'verify' | 'email'
+const LINK_MODES: Record<string, Mode> = { 'reset-password': 'reset', 'verify-email': 'verify', 'confirm-email': 'email' }
+const mode = ref<Mode>(LINK_MODES[String(route.name)] ?? (route.query.forgot ? 'forgot' : 'login'))
 const email = ref('')
 const password = ref('')
 const name = ref('')
@@ -94,11 +94,19 @@ function show(next: Mode) {
 }
 
 onMounted(() => {
-  if (mode.value !== 'verify') return
-  run(async () => {
-    const res = await api.verifyEmail(token.value)
-    await signedIn(res.user)
-  })
+  if (mode.value === 'verify')
+    run(async () => {
+      const res = await api.verifyEmail(token.value)
+      await signedIn(res.user)
+    })
+  else if (mode.value === 'email')
+    run(async () => {
+      const res = await api.confirmEmailChange(token.value)
+      if (app.info) app.info.user = res.user
+      await app.loadLibraries()
+      router.replace({ name: 'account' })
+      app.notify(`You now sign in with ${res.user?.email}`)
+    })
 })
 </script>
 
@@ -123,6 +131,14 @@ onMounted(() => {
       <p v-if="busy || !error" class="login-text">Confirming your email address…</p>
       <p v-if="error" class="error-text">{{ error }}</p>
       <button v-if="error" type="button" class="btn" @click="show('login')">Go to log in</button>
+    </div>
+
+    <div v-else-if="mode === 'email'" class="login-card">
+      <h1><span class="brand-dot" aria-hidden="true"></span>Redlark</h1>
+      <p v-if="busy || !error" class="login-text">Confirming your new email address…</p>
+      <p v-if="error" class="error-text">{{ error }}</p>
+      <RouterLink v-if="error && app.user" class="btn" :to="{ name: 'account' }">Back to Account</RouterLink>
+      <button v-else-if="error" type="button" class="btn" @click="show('login')">Go to log in</button>
     </div>
 
     <form v-else class="login-card" @submit.prevent="submit">

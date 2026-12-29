@@ -1,4 +1,4 @@
-"""Outgoing email (hosted app): account confirmation and password reset messages.
+"""Outgoing email (hosted app): account confirmation, password reset and email change messages.
 
 Sent over SMTP (Amazon SES and most mail services offer it), or, with ``mail_backend="console"``,
 only written to the log. Messages are sent after the response, so a slow mail server doesn't hold
@@ -94,4 +94,41 @@ def already_registered_message(settings: Settings, name: str, url: str) -> tuple
         "Someone tried to sign up for Redlark with this email address, but it already has an account.\n\n"
         f"If it was you and you've forgotten your password, you can reset it here:\n\n{url}\n\n"
         "If it wasn't you, you can ignore this email.\n",
+    )
+
+
+def email_change_message(settings: Settings, name: str, url: str, old_email: str) -> tuple[str, str]:
+    """Sent to the new address: opening the link makes it the account's sign-in email."""
+    return (
+        "Confirm your new Redlark email",
+        f"Hi {name},\n\n"
+        f"You asked to sign in to Redlark with this email address instead of {old_email}. "
+        "Open this link to confirm it:\n\n"
+        f"{url}\n\n"
+        f"The link works once and expires in 24 hours. Until you open it, you still sign in with {old_email}.\n\n"
+        "If you didn't ask for this, you can ignore this email and nothing changes.\n",
+    )
+
+
+def email_change_requested_notice(settings: Settings, name: str, new_email: str, url: str) -> tuple[str, str]:
+    """Sent to the current address when someone asks to move the account to another one."""
+    return (
+        "Your Redlark email is about to change",
+        f"Hi {name},\n\n"
+        f"Someone signed in to your Redlark account asked to change its sign-in email to {new_email}. "
+        "It changes only once the link we sent to that address is opened.\n\n"
+        "If this was you, there's nothing else to do here.\n\n"
+        "If it wasn't you, change your password now. That cancels the change and signs out every other device:\n\n"
+        f"{url}\n",
+    )
+
+
+def email_changed_notice(settings: Settings, name: str, new_email: str, url: str) -> tuple[str, str]:
+    """Sent to the old address once the change is done."""
+    return (
+        "Your Redlark email was changed",
+        f"Hi {name},\n\n"
+        f"Your Redlark account's sign-in email is now {new_email}. Emails from Redlark will go there from now on.\n\n"
+        "If you didn't do this, contact Redlark right away so it can be changed back. "
+        f"The contact address is on the privacy page:\n\n{url}\n",
     )
