@@ -13,6 +13,12 @@ comment markers is left out of the page. Adding a line puts a dot on the menu fo
 hasn't opened What's new since.
 -->
 
+## 2026-12-29
+- **Saving into your folder, fixed.** Redlark no longer makes extra copies of a library, like
+  "Archive (2)", when it's closed in the middle of saving into the folder you chose: it carries on
+  where it stopped. Libraries > This device shows how far a save has got, and Change folder works
+  while it saves.
+
 ## 2026-12-28
 - **An Account page.** Open the menu at the top right and pick Account to change your name or password,
   sign out of your other devices, or delete your account.

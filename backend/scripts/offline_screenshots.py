@@ -192,6 +192,13 @@ LIST_FOLDER = """async () => {
     await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle('Redlark songs'), '')
     return out.sort()
 }"""
+# What an older Redlark left when the app was closed in the middle of its first save into a folder: the
+# library folders, but no .redlark/index.json noting them as Redlark's.
+REMOVE_FOLDER_INDEX = """async () => {
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('Redlark songs')
+    await (await root.getDirectoryHandle('.redlark')).removeEntry('index.json')
+}"""
+LAST_SAVED = "() => (JSON.parse(localStorage.getItem('redlark.offline.saved') || '{}').at || '')"
 # Songs, sets and files the browser still keeps itself (only the account and library list should be left).
 BROWSER_COPIES = """async () => {
     const left = []
@@ -391,6 +398,30 @@ def capture(base: str, out: Path, stop_server, upcoming: str) -> list[tuple[str,
                 raise SystemExit(f"{needed} isn't in the storage folder")
         if SHEET_ACCEPTED and not any(p.startswith("Grace Church/Attachments/Amazing Grace/") for p in paths):
             raise SystemExit("The sample PDF isn't in the storage folder's Attachments")
+        # Saving again, after a reload and after a first save whose index was never written, keeps each
+        # library in its one folder (no "Grace Church (2)"), and asks nothing about files Redlark wrote.
+        top = sorted({p.split("/")[0] for p in paths})
+        fd.evaluate(REMOVE_FOLDER_INDEX)
+        for _ in range(3):
+            fd.reload()
+            box.get_by_text("Each library has its own folder here").wait_for()
+            save_now = fd.get_by_role("button", name="Save now")
+            save_now.wait_for()  # the save the app starts by itself when it opens is done
+            before = fd.evaluate(LAST_SAVED)
+            save_now.click()
+            wait_until(
+                fd,
+                f"() => ({LAST_SAVED})() !== {json.dumps(before)} && !document.querySelector('.mini-loader')",
+                "the storage folder to be saved again",
+            )
+        again = fd.evaluate(LIST_FOLDER)
+        if sorted({p.split("/")[0] for p in again}) != top:
+            raise SystemExit(f"Saving again made other folders: {sorted({p.split('/')[0] for p in again})}, was {top}")
+        if ".redlark/index.json" not in again:
+            raise SystemExit("Saving again didn't write .redlark/index.json")
+        if fd.locator(".folder-questions li").count():
+            raise SystemExit("Saving again asked about files Redlark wrote itself")
+        print("Saved three more times; folders: " + ", ".join(top))
         left = fd.evaluate(BROWSER_COPIES)
         if left:
             raise SystemExit(f"The browser still keeps songs or files of its own: {left}")

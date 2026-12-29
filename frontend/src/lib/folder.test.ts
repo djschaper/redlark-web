@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { FolderStore, hashText, removeFile, safeFolderName, writeFile } from './folder'
+import { FolderSaveStopped, FolderStore, hashText, removeFile, safeFolderName, writeFile, type LibraryLayout } from './folder'
+
+// Files written to any MemoryFolder, to tell which writes a save skipped.
+let writes = 0
 
 // A folder in memory, with the parts of FileSystemDirectoryHandle that folder.ts uses.
 class MemoryFolder {
@@ -29,7 +32,10 @@ class MemoryFolder {
         const chunks: BlobPart[] = []
         const stream = new WritableStream({
           write: (chunk) => void chunks.push(chunk),
-          close: () => void this.files.set(name, new Blob(chunks)),
+          close: () => {
+            writes++
+            this.files.set(name, new Blob(chunks))
+          },
         })
         return Object.assign(stream, {
           write: async (data: BlobPart) => {
@@ -128,6 +134,8 @@ describe('FolderStore', () => {
 
   it('writes song and set files, and removes ones the library no longer has', async () => {
     const root = new MemoryFolder()
+    // .redlark/index.json notes the library's folder as soon as Redlark starts writing it.
+    const libraryFiles = (r: MemoryFolder) => r.paths().filter((p) => !p.startsWith('.redlark/'))
     // A file of the user's own, which Redlark never touches.
     await writeFile(asHandle(root), 'Grace Church/Songs/My own notes', 'mine')
     const store = await FolderStore.open(asHandle(root), 'u1', 'https://redlark.test')
@@ -136,7 +144,7 @@ describe('FolderStore', () => {
       { file: 'Songs/Be Thou My Vision', text: '<song>2</song>' },
       { file: 'Sets/2027-01-03', text: '<set/>' },
     ])
-    expect(root.paths()).toEqual([
+    expect(libraryFiles(root)).toEqual([
       'Grace Church/Sets/2027-01-03',
       'Grace Church/Songs/Amazing Grace',
       'Grace Church/Songs/Be Thou My Vision',
@@ -144,11 +152,11 @@ describe('FolderStore', () => {
     ])
 
     await store.writeTexts('L', 'Grace Church', [{ file: 'Songs/Amazing Grace', text: '<song>1b</song>' }])
-    expect(root.paths()).toEqual(['Grace Church/Songs/Amazing Grace', 'Grace Church/Songs/My own notes'])
+    expect(libraryFiles(root)).toEqual(['Grace Church/Songs/Amazing Grace', 'Grace Church/Songs/My own notes'])
     expect(await root.text('Grace Church/Songs/Amazing Grace')).toBe('<song>1b</song>')
 
     await store.forgetTexts('L')
-    expect(root.paths()).toEqual(['Grace Church/Songs/My own notes'])
+    expect(libraryFiles(root)).toEqual(['Grace Church/Songs/My own notes'])
     expect(store.libraryIds()).toEqual([])
   })
 
@@ -242,4 +250,97 @@ it('hashes text steadily', () => {
   expect(hashText('Amazing Grace')).toBe(hashText('Amazing Grace'))
   expect(hashText('Amazing Grace')).not.toBe(hashText('Amazing grace'))
   expect(hashText('')).toMatch(/^[0-9a-f]{8}$/)
+})
+
+describe('saving into the same folder again', () => {
+  const ORIGIN = 'https://redlark.test'
+  const layout: LibraryLayout & { songs: { id: string; file: string; text: string }[] } = {
+    songs: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, file: `Songs/Song ${i}`, text: `<song>${i}</song>` })),
+    sets: [{ file: 'Sets/2027-01-03', text: '<set/>' }],
+    attachments: [{ file: 'Attachments/Song 0/lead sheet.pdf' }],
+  }
+  const files = [...layout.songs, ...layout.sets]
+  const libs = [{ id: 'arch', name: 'Archive' }]
+  const top = (root: MemoryFolder) => [...root.folders.keys()].sort()
+
+  /** One save as the app does it: open the folder, name the libraries, write the files, note them. */
+  async function save(root: MemoryFolder, stopAfter = Infinity) {
+    const store = await FolderStore.open(asHandle(root), 'u1', ORIGIN)
+    let done = 0
+    store.shouldStop = () => done >= stopAfter
+    store.onProgress = (n) => (done = n)
+    const names = await store.folderNames(libs, (_id, name) => store.onlyHolds(name, layout))
+    await store.scan('arch')
+    await store.writeTexts('arch', names.arch, files)
+    await store.save()
+    return names.arch
+  }
+
+  it('keeps one folder per library however many times it saves', async () => {
+    const root = new MemoryFolder()
+    for (let i = 0; i < 4; i++) expect(await save(root)).toBe('Archive')
+    expect(top(root)).toEqual(['.redlark', 'Archive'])
+    // Nothing changed, so nothing is written but the index.
+    const before = writes
+    await save(root)
+    expect(writes - before).toBeLessThanOrEqual(1)
+  })
+
+  it('carries on in the same folder after a save that was cut short', async () => {
+    const root = new MemoryFolder()
+    await expect(save(root, 3)).rejects.toBeInstanceOf(FolderSaveStopped)
+    expect(root.paths().filter((p) => p.startsWith('Archive/'))).toHaveLength(3)
+    // The folder was noted before the first file went in, so the next save goes back into it and
+    // doesn't write the three files again.
+    const before = writes
+    expect(await save(root)).toBe('Archive')
+    expect(writes - before).toBe(files.length - 3 + 1) // the rest, and the index
+    expect(top(root)).toEqual(['.redlark', 'Archive'])
+    expect(root.paths().filter((p) => p.startsWith('Archive/'))).toHaveLength(files.length)
+  })
+
+  it("goes back into a folder left by a save whose index was never written", async () => {
+    const root = new MemoryFolder()
+    // What an older version left when the app was closed in the middle of its first save.
+    for (const f of files.slice(0, 4)) await writeFile(asHandle(root), `Archive/${f.file}`, f.text)
+    await writeFile(asHandle(root), 'Archive/Songs/Song 4.crswap', '<so') // a write cut short
+    await writeFile(asHandle(root), 'Archive/Attachments/Song 0/lead sheet.pdf', '%PDF')
+    await writeFile(asHandle(root), 'Archive (2)/Songs/Song 0', '<song>0</song>')
+    const store = await FolderStore.open(asHandle(root), 'u1', ORIGIN)
+    expect(await store.onlyHolds('Archive', layout)).toBe(true)
+    expect(await save(root)).toBe('Archive')
+    expect(await save(root)).toBe('Archive')
+    expect(top(root)).toEqual(['.redlark', 'Archive', 'Archive (2)'])
+    // Files already there count as Redlark's, so they aren't reported as new songs.
+    const again = await FolderStore.open(asHandle(root), 'u1', ORIGIN)
+    expect((await again.scan('arch')).added).toEqual([])
+  })
+
+  it("still keeps out of a folder with files that aren't Redlark's", async () => {
+    const edited = new MemoryFolder()
+    await writeFile(asHandle(edited), 'Archive/Songs/Song 0', '<song>my own version</song>')
+    expect(await save(edited)).toBe('Archive (2)')
+    expect(await edited.text('Archive/Songs/Song 0')).toBe('<song>my own version</song>')
+
+    const extra = new MemoryFolder()
+    await writeFile(asHandle(extra), 'Archive/Songs/Song 0', '<song>0</song>')
+    await writeFile(asHandle(extra), 'Archive/Notes.txt', 'mine')
+    expect(await save(extra)).toBe('Archive (2)')
+
+    const unknownSong = new MemoryFolder()
+    await writeFile(asHandle(unknownSong), 'Archive/Songs/Not in Redlark', '<song/>')
+    expect(await save(unknownSong)).toBe('Archive (2)')
+  })
+
+  it('writes a library again when its whole folder was deleted, without asking about every song', async () => {
+    const root = new MemoryFolder()
+    await save(root)
+    await removeFile(asHandle(root), 'Archive/Sets/2027-01-03')
+    for (const f of layout.songs) await removeFile(asHandle(root), `Archive/${f.file}`)
+    expect(top(root)).toEqual(['.redlark'])
+    const store = await FolderStore.open(asHandle(root), 'u1', ORIGIN)
+    expect(await store.scan('arch')).toEqual({ edited: [], added: [], removed: [] })
+    expect(await save(root)).toBe('Archive')
+    expect(root.paths().filter((p) => p.startsWith('Archive/'))).toHaveLength(files.length)
+  })
 })

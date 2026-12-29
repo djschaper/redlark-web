@@ -58,7 +58,7 @@ onMounted(() => offline.checkFolder())
         sheet music and recordings there as ordinary files you can open.
       </p>
       <div class="row">
-        <button class="btn secondary small" :disabled="offline.saving" @click="run(offline.chooseFolder)">
+        <button class="btn secondary small" @click="run(offline.chooseFolder)">
           <Icon name="folderOpen" /> Choose a folder
         </button>
       </div>
@@ -66,10 +66,22 @@ onMounted(() => offline.checkFolder())
 
     <template v-else>
       <p class="storage-folder-name"><Icon name="folderOpen" /> <b>{{ name }}</b></p>
-      <p v-if="offline.folderState === 'ready'" class="muted">
-        Each library has its own folder here, with <b>Songs</b> and <b>Sets</b> as OpenSong files and sheet music and
-        recordings in <b>Attachments</b>. Whenever Redlark opens with signal, it saves what changed on both sides: edits
-        to these files, and new song files put in <b>Songs</b>, go into Redlark as if made in the app.
+      <template v-if="offline.folderState === 'ready'">
+        <p class="muted">
+          Each library has its own folder here, with <b>Songs</b> and <b>Sets</b> as OpenSong files and sheet music and
+          recordings in <b>Attachments</b>. Whenever Redlark opens with signal, it saves what changed on both sides:
+          edits to these files, and new song files put in <b>Songs</b>, go into Redlark as if made in the app.
+        </p>
+        <p v-if="offline.saving" class="muted folder-progress">
+          {{ offline.progress || 'Saving into the folder' }}. The first save of a big library can take a few minutes.
+          If Redlark is closed before it's done, it carries on from there next time.
+        </p>
+      </template>
+      <p v-else-if="offline.folderState === 'missing'" class="error-text">
+        Redlark can't find this folder. It may have been moved, renamed or deleted. Choose it again, or another one.
+      </p>
+      <p v-else class="warning-text">
+        Redlark needs your OK to open this folder again. Until then, songs and sets aren't saved on this device.
       </p>
       <ul v-if="offline.folderQuestions.length" class="folder-questions">
         <li v-for="q in offline.folderQuestions" :key="q.path">
@@ -101,12 +113,6 @@ onMounted(() => offline.checkFolder())
           </div>
         </li>
       </ul>
-      <p v-else-if="offline.folderState === 'missing'" class="error-text">
-        Redlark can't find this folder. It may have been moved, renamed or deleted. Choose it again, or another one.
-      </p>
-      <p v-else class="warning-text">
-        Redlark needs your OK to open this folder again. Until then, songs and sets aren't saved on this device.
-      </p>
       <div class="row">
         <button
           v-if="offline.folderState === 'prompt' || offline.folderState === 'denied'"
@@ -115,10 +121,10 @@ onMounted(() => offline.checkFolder())
         >
           Allow
         </button>
-        <button class="btn secondary small" :disabled="offline.saving" @click="run(offline.chooseFolder)">
+        <button class="btn secondary small" @click="run(offline.chooseFolder)">
           {{ offline.folderState === 'missing' ? 'Choose a folder' : 'Change folder' }}
         </button>
-        <button class="btn secondary small" :disabled="offline.saving" @click="stopUsing">Use browser storage</button>
+        <button class="btn secondary small" @click="stopUsing">Use browser storage</button>
       </div>
     </template>
   </div>
