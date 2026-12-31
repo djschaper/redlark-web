@@ -703,6 +703,9 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                     page.set_viewport_size(narrow)
                 page.goto(f"{base}/org")
                 page.get_by_text("Sunday band").first.wait_for()
+                if mobile:
+                    page.locator("table.people-table td.person-email").first.wait_for()
+                    show_whole_panel(page)
                 width = f"phone, {NARROW_PHONE_WIDTH}px wide" if mobile else label
                 snap(page, f"{label}-teams-page.png", f"Teams page: teams, people and members ({width})", full=True)
                 if mobile:
@@ -717,6 +720,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                     page.set_viewport_size(narrow)
                 page.goto(f"{base}/library")
                 page.locator("table.people-table td.person-email").first.wait_for()
+                if mobile:
+                    show_whole_panel(page)
                 width = f"phone, {NARROW_PHONE_WIDTH}px wide" if mobile else "desktop"
                 snap(
                     page,
@@ -757,6 +762,13 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             ctx.close()
         browser.close()
     return shots
+
+
+def show_whole_panel(page) -> None:
+    """The page scrolls inside its panel, so make the narrow phone window tall enough to show all of
+    it, the people tables and the add forms under them included."""
+    height = page.locator(".form-page .panel").first.evaluate("el => el.scrollHeight")
+    page.set_viewport_size({"width": NARROW_PHONE_WIDTH, "height": min(int(height) + 300, 4000)})
 
 
 def fits_without_sideways_scroll(page, what: str) -> None:
