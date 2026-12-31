@@ -92,23 +92,27 @@ async function newOnlineLibrary() {
           Admins of {{ app.library.org_name }} can use every library in it. Teams are on the
           <RouterLink to="/org">Teams page</RouterLink>.
         </p>
-        <table class="data">
-          <tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr>
-          <tr v-for="m in members" :key="m.id">
-            <td>{{ m.name }}</td>
-            <td>{{ m.email }}</td>
-            <td>
-              <select v-if="isOwner" class="text-input" :value="m.role" @change="setRole(m, ($event.target as HTMLSelectElement).value)">
-                <option value="viewer">Viewer</option>
-                <option value="editor">Editor</option>
-                <option value="owner">Owner</option>
-              </select>
-              <span v-else>{{ m.role }}</span>
-            </td>
-            <td><button v-if="isOwner" class="btn secondary" @click="removeMember(m)">Remove</button></td>
-          </tr>
+        <table class="data people-table">
+          <thead>
+            <tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="m in members" :key="m.id">
+              <td class="person-name">{{ m.name }}</td>
+              <td class="person-email">{{ m.email }}</td>
+              <td class="person-role">
+                <select v-if="isOwner" class="text-input" :value="m.role" @change="setRole(m, ($event.target as HTMLSelectElement).value)">
+                  <option value="viewer">Viewer</option>
+                  <option value="editor">Editor</option>
+                  <option value="owner">Owner</option>
+                </select>
+                <span v-else>{{ m.role }}</span>
+              </td>
+              <td class="person-remove"><button v-if="isOwner" class="btn secondary" @click="removeMember(m)">Remove</button></td>
+            </tr>
+          </tbody>
         </table>
-        <div v-if="isOwner" class="row" style="margin: 10px 0 20px">
+        <div v-if="isOwner" class="row people-add" style="margin: 10px 0 20px">
           <input v-model="memberEmail" class="text-input" type="email" placeholder="Email" />
           <select v-model="memberRole" class="text-input">
             <option value="viewer">Viewer — view & export</option>

@@ -13,6 +13,10 @@ comment markers is left out of the page. Adding a line puts a dot on the menu fo
 hasn't opened What's new since.
 -->
 
+## 2026-12-31
+- **People lists fit on phones.** On a library's page and the Teams page, each person now shows as
+  their name and email with the role and Remove underneath, so nothing runs off the edge of a phone.
+
 ## 2026-12-29
 - **Invites by email.** Adding someone without a Redlark account to a library or team now emails
   them a link to choose their own password, instead of you picking one for them.

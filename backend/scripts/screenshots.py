@@ -37,6 +37,7 @@ EMAIL = "alex@example.org"
 # A site admin, made with `redlark create-user --admin` the way a real server gets its first one.
 ADMIN_EMAIL = "sky@example.org"
 PASSWORD = "sample-password"
+NARROW_PHONE_WIDTH = 360
 SET_NAME = "2027-01-03"
 
 AMAZING_GRACE = (
@@ -694,22 +695,38 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             if want("account"):
                 account_page(browser, page, base, label, mobile, snap)
 
+            # The Teams and library pages on a phone are taken at 360px wide, a common Android width
+            # and narrower than the other phone pictures, so a table that runs off the edge shows.
+            narrow = {"width": NARROW_PHONE_WIDTH, "height": viewport["height"]}
             if want("teams"):
+                if mobile:
+                    page.set_viewport_size(narrow)
                 page.goto(f"{base}/org")
                 page.get_by_text("Sunday band").first.wait_for()
-                snap(page, f"{label}-teams-page.png", f"Teams page: teams, people and members ({label})", full=True)
-                if not mobile:
+                width = f"phone, {NARROW_PHONE_WIDTH}px wide" if mobile else label
+                snap(page, f"{label}-teams-page.png", f"Teams page: teams, people and members ({width})", full=True)
+                if mobile:
+                    fits_without_sideways_scroll(page, "Teams page")
+                    page.set_viewport_size(viewport)
+                else:
                     page.get_by_role("button", name="Edit").first.click()
                     page.locator(".team-editor").wait_for()
                     snap(page, f"{label}-team-editor.png", "Editing a team (desktop)", full=True)
-            if not mobile and want("library"):
+            if want("library"):
+                if mobile:
+                    page.set_viewport_size(narrow)
                 page.goto(f"{base}/library")
+                page.locator("table.people-table td.person-email").first.wait_for()
+                width = f"phone, {NARROW_PHONE_WIDTH}px wide" if mobile else "desktop"
                 snap(
                     page,
                     f"{label}-library.png",
-                    "Who can use a library, opened from the Libraries page (desktop)",
+                    f"Who can use a library, opened from the Libraries page ({width})",
                     full=True,
                 )
+                if mobile:
+                    fits_without_sideways_scroll(page, "Library page")
+                    page.set_viewport_size(viewport)
 
             if want("libraries"):
                 libraries_page(page, base, label, mobile, snap)
@@ -740,6 +757,16 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
             ctx.close()
         browser.close()
     return shots
+
+
+def fits_without_sideways_scroll(page, what: str) -> None:
+    """Fail the check if the page's panel is wider than the phone, so its tables need side scrolling."""
+    over = page.evaluate(
+        "() => [...document.querySelectorAll('.form-page .panel')]"
+        ".map(p => p.scrollWidth - p.clientWidth).reduce((a, b) => Math.max(a, b), 0)"
+    )
+    if over > 1:
+        raise SystemExit(f"{what} runs {over}px past the edge of a {NARROW_PHONE_WIDTH}px phone")
 
 
 def account_pages(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
