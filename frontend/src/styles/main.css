@@ -573,6 +573,83 @@ table.data th {
   color: var(--text-2);
 }
 
+/* Who can use a library, and an organization's members: a row per person on a computer, and on a
+   phone a stacked card per person (name, email, then the role and Remove), with no sideways scroll.
+   "table.data.people-table" outranks the Settings page's own small-screen rules for table.data. */
+table.people-table td.person-email {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  table.data.people-table,
+  table.data.people-table tbody {
+    display: block;
+    width: 100%;
+  }
+  table.data.people-table thead {
+    display: none;
+  }
+  table.data.people-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'name name'
+      'email email'
+      'role remove';
+    align-items: center;
+    gap: 2px 8px;
+    width: auto;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  table.data.people-table td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  table.data.people-table td.person-name {
+    grid-area: name;
+    font-weight: 600;
+  }
+  table.data.people-table td.person-email {
+    grid-area: email;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  table.data.people-table td.person-role {
+    grid-area: role;
+    justify-self: start;
+    max-width: 100%;
+    margin-top: 6px;
+  }
+  table.data.people-table td.person-role select {
+    max-width: 100%;
+  }
+  table.data.people-table td.person-remove {
+    grid-area: remove;
+    margin-top: 6px;
+  }
+  table.data.people-table td.person-remove:empty {
+    display: none;
+  }
+
+  /* The add-a-person form under each: email (and any starting password) full width, then the role
+     and Add on one line. */
+  .people-add > .text-input {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .people-add > select.text-input {
+    flex: 1 1 0;
+    order: 1;
+  }
+  .people-add > .btn {
+    order: 2;
+  }
+}
+
 .toast {
   position: fixed;
   bottom: 20px;

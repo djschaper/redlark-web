@@ -236,32 +236,36 @@ function removeMember(m: OrgMember) {
 
         <h3>Members</h3>
         <p class="muted">People with a login. Admins manage teams and can use every library; members use the libraries they're added to.</p>
-        <table class="data">
-          <tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr>
-          <tr v-for="m in members" :key="m.id">
-            <td>{{ m.name }}</td>
-            <td>{{ m.email }}</td>
-            <td>
-              <select
-                v-if="isOwner || (isAdmin && m.role !== 'owner')"
-                class="text-input"
-                :value="m.role"
-                @change="setRole(m, ($event.target as HTMLSelectElement).value)"
-              >
-                <option value="member">Member</option>
-                <option value="admin">Admin</option>
-                <option v-if="isOwner" value="owner">Owner</option>
-              </select>
-              <span v-else>{{ m.role }}</span>
-            </td>
-            <td>
-              <button v-if="isOwner || (isAdmin && m.role !== 'owner')" class="btn secondary small" @click="removeMember(m)">
-                Remove
-              </button>
-            </td>
-          </tr>
+        <table class="data people-table">
+          <thead>
+            <tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="m in members" :key="m.id">
+              <td class="person-name">{{ m.name }}</td>
+              <td class="person-email">{{ m.email }}</td>
+              <td class="person-role">
+                <select
+                  v-if="isOwner || (isAdmin && m.role !== 'owner')"
+                  class="text-input"
+                  :value="m.role"
+                  @change="setRole(m, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="member">Member</option>
+                  <option value="admin">Admin</option>
+                  <option v-if="isOwner" value="owner">Owner</option>
+                </select>
+                <span v-else>{{ m.role }}</span>
+              </td>
+              <td class="person-remove">
+                <button v-if="isOwner || (isAdmin && m.role !== 'owner')" class="btn secondary small" @click="removeMember(m)">
+                  Remove
+                </button>
+              </td>
+            </tr>
+          </tbody>
         </table>
-        <div v-if="isAdmin" class="row" style="margin-top: 10px">
+        <div v-if="isAdmin" class="row people-add" style="margin-top: 10px">
           <input v-model="memberEmail" class="text-input" type="email" placeholder="Email" />
           <select v-model="memberRole" class="text-input">
             <option value="member">Member</option>
