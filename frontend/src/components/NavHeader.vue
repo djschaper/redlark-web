@@ -72,7 +72,7 @@ function go(path: string) {
             <button class="mobile-only" @click="go('/org')"><Icon name="users" />Teams</button>
             <button class="mobile-only" @click="go('/reports')"><Icon name="chartSimple" />Reports</button>
             <button v-if="!app.isLocal && app.user" id="organizations-button" @click="go('/organizations')">
-              <Icon name="users" />Organizations
+              <Icon name="buildingColumns" />Organizations
             </button>
             <button id="libraries-button" @click="go('/libraries')"><Icon name="bookOpen" />Libraries</button>
             <button @click="go('/settings')"><Icon name="gear" />Settings</button>
