@@ -306,13 +306,13 @@ async function create() {
 }
 
 @media (max-width: 900px) {
+  /* The menu spans the top bar (#header is its containing block), so it never runs off a phone. */
   .org-switcher {
     flex: 0 1 auto;
+    position: static;
   }
-  /* The full width of a phone, under the top bar, so it never runs off the right edge. */
-  .org-switcher-menu {
-    position: fixed;
-    top: 56px;
+  .org-switcher .org-switcher-menu.menu-popover {
+    top: calc(100% + 4px);
     left: 12px;
     right: 12px;
     width: auto;
