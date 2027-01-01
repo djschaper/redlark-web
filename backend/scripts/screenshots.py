@@ -235,6 +235,22 @@ WELCOME = (
 # Adding someone without an account when email is set up: no starting password, an emailed invite,
 # and the page its link opens to choose their own password.
 INVITE = ("frontend/src/views/LibraryView.vue", "frontend/src/views/OrgView.vue")
+# The organization picker in the top bar: Alex is also in Riverside Church (added by its owner),
+# switching to it, making a new organization, and leaving or deleting one on the Teams page.
+ORG_SWITCHER = (
+    "frontend/src/components/OrgSwitcher.vue",
+    "frontend/src/stores/app.ts",
+    "frontend/src/views/OrgView.vue",
+    "backend/redlark/api/orgs.py",
+    "backend/redlark/orgs.py",
+)
+# Another church Alex belongs to: its owner, the owner's name, and its library's songs.
+RIVERSIDE = ("lee@example.org", "Lee Brooks", "Riverside Church")
+RIVERSIDE_SONGS = [
+    ("Be Thou My Vision", "Irish traditional", "D", "[V1]\n.D        G    D\n Be Thou my vision, O Lord of my heart\n"),
+    ("Come Thou Fount", "Robert Robinson", "D", "[V1]\n.D                 G       D\n Come, Thou Fount of every blessing\n"),
+    ("Holy, Holy, Holy", "Reginald Heber", "E", "[V1]\n.E    C#m   A    E\n Holy, holy, holy! Lord God Almighty\n"),
+]
 # Forgot password? at an address Amazon SES reported as bouncing, which Redlark no longer emails.
 BLOCKED_EMAIL = ("backend/redlark/suppressions.py",)
 # Addresses on the Admin page's blocked list, as SES bounce and complaint reports would leave them.
@@ -274,6 +290,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "welcome": WELCOME,
     "blocked": BLOCKED_EMAIL,
     "invite": INVITE,
+    "orgs": ORG_SWITCHER,
 }
 
 
@@ -434,6 +451,24 @@ def seed(base: str) -> None:
     # This week: the Sunday band, without Jordan, plus Morgan on sound.
     roster = [people[n] for n in ("Alex Rivera", "Sam Lee", "Guest drummer", "Morgan (sound)")]
     _ok(c.put(f"/api/libraries/{lib_id}/sets/{set_id}/roster", json={"team_id": sunday["id"], "person_ids": roster}))
+    seed_riverside(base)
+
+
+def seed_riverside(base: str) -> None:
+    """A second church Alex belongs to, whose owner added Alex to it and to its library. It sorts after
+    Grace Church, so the app still opens in Grace Church for every other picture."""
+    email, name, org_name = RIVERSIDE
+    lee = httpx.Client(base_url=base, timeout=30)
+    _ok(lee.post("/api/auth/signup", json={"email": email, "password": PASSWORD, "name": name, "library_name": "Riverside songs"}))
+    org_id = _ok(lee.get("/api/orgs"))[0]["id"]
+    _ok(lee.patch(f"/api/orgs/{org_id}", json={"name": org_name}))
+    lib_id = _ok(lee.get("/api/libraries"))[0]["id"]
+    for song in _ok(lee.get(f"/api/libraries/{lib_id}/songs")):
+        _ok(lee.delete(f"/api/libraries/{lib_id}/songs/{song['id']}"))
+    for title, author, key, lyrics in RIVERSIDE_SONGS:
+        _ok(lee.post(f"/api/libraries/{lib_id}/songs", json={"title": title, "author": author, "key": key, "lyrics": lyrics}))
+    _ok(lee.post(f"/api/orgs/{org_id}/members", json={"email": EMAIL, "role": "member"}))
+    _ok(lee.post(f"/api/libraries/{lib_id}/members", json={"email": EMAIL, "role": "editor"}))
 
 
 def make_admin(db_path: Path, email: str) -> None:
@@ -558,6 +593,65 @@ def invite_pages(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
         snap(page.locator(".login-card"), f"{label}-invite-choose-password.png", f"The invite link: choose your own password ({label})")
     finally:
         ctx.unroute_all()
+
+
+def org_switcher(browser, ctx_opts, page, base: str, label: str, mobile: bool, snap) -> None:
+    """The organization picker: Alex's two churches, a new organization, switching to Riverside Church,
+    and the end of the Teams page in each (leave it, or as its only owner, delete it). Then a site
+    admin's picker, with the organizations they can open without belonging to them."""
+
+    def accept(dialog) -> None:
+        dialog.accept()  # "Switching organizations clears the set you haven't saved"
+
+    page.on("dialog", accept)
+    try:
+        page.goto(f"{base}/")
+        page.locator("#song-list li.song").first.wait_for()
+        button = page.locator("#org-switcher-button")
+        button.click()
+        menu = page.locator("#org-switcher-menu")
+        menu.wait_for()
+        snap(page, f"{label}-org-switcher.png", f"The organization picker in the top bar: Alex's two churches ({label})")
+        page.locator("button#org-switcher-new").click()
+        page.locator("#org-switcher-new-name").fill("Alex's practice songs")
+        snap(
+            page if mobile else menu,
+            f"{label}-org-new.png",
+            f"New organization, from the picker: Alex would own it, with a library to start ({label})",
+        )
+        menu.get_by_role("button", name="Cancel").click()
+        menu.locator(".org-switcher-item", has_text=RIVERSIDE[2]).click()
+        page.locator("#org-switcher-button", has_text=RIVERSIDE[2]).wait_for()
+        page.locator("#song-list li.song", has_text=RIVERSIDE_SONGS[0][0]).wait_for()
+        snap(page, f"{label}-org-riverside.png", f"After switching: Riverside Church's library and songs ({label})")
+        page.goto(f"{base}/org")
+        leave = page.locator("#org-leave")
+        leave.wait_for()
+        leave.scroll_into_view_if_needed()
+        snap(leave, f"{label}-org-leave.png", f"Teams page in Riverside Church, where Alex is a member: Leave ({label})")
+        button.click()
+        menu.locator(".org-switcher-item", has_text="Grace Church").click()
+        page.locator("#org-switcher-button", has_text="Grace Church").wait_for()
+        page.get_by_text("Sunday band").first.wait_for()
+        leave.wait_for()
+        leave.scroll_into_view_if_needed()
+        snap(
+            leave,
+            f"{label}-org-delete.png",
+            f"Teams page in Grace Church, where Alex is the only owner: delete it, with its name typed ({label})",
+        )
+    finally:
+        page.remove_listener("dialog", accept)
+    if mobile:
+        return
+    admin = browser.new_context(**ctx_opts)
+    apage = admin.new_page()
+    sign_in(apage, base, ADMIN_EMAIL)
+    apage.goto(f"{base}/")
+    apage.locator("#org-switcher-button").click()
+    apage.locator("#org-switcher-menu").wait_for()
+    snap(apage, f"{label}-org-switcher-admin.png", "A site admin's picker: other organizations they can open (desktop)")
+    admin.close()
 
 
 def blocked_email(ctx, page, base: str, label: str, snap) -> None:
@@ -745,6 +839,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 welcome_card(browser.new_context(**ctx_opts), base, label, mobile, snap)
             if want("invite"):
                 invite_pages(ctx, page, base, label, mobile, snap)
+            if want("orgs"):
+                org_switcher(browser, ctx_opts, page, base, label, mobile, snap)
 
             if not want("reports"):
                 ctx.close()
@@ -1818,7 +1914,7 @@ def main() -> None:
             want = screen_filter(changed, named)
             if want("feedback"):
                 make_admin(Path(tmp) / "screens.db", EMAIL)
-            if want("admin"):
+            if want("admin") or want("orgs"):
                 seed_admin(base, Path(tmp))
             if opts.seed_only:
                 print(f"Seeded {base}")

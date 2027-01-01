@@ -1,16 +1,20 @@
 <script setup lang="ts">
-// The organization's teams, people (accounts and name-only) and members (hosted app only).
+// The organization's teams, people (accounts and name-only) and members (hosted app only). It's the
+// organization picked in the top bar; leaving it, or deleting it (owners), is at the bottom.
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import { api } from '../lib/api'
 import { formatBytes } from '../lib/offline'
-import type { Org, OrgMember, OrgRole, Person, Team } from '../lib/types'
+import type { OrgMember, OrgRole, Person, Team } from '../lib/types'
 import { useAppStore } from '../stores/app'
+import { useSetStore } from '../stores/set'
 
 const app = useAppStore()
-const orgs = ref<Org[]>([])
-const orgId = ref('')
-const org = computed(() => orgs.value.find((o) => o.id === orgId.value) ?? null)
+const set = useSetStore()
+const router = useRouter()
+const orgId = computed(() => app.orgId)
+const org = computed(() => app.org)
 const isAdmin = computed(() => org.value?.role === 'admin' || org.value?.role === 'owner')
 const isOwner = computed(() => org.value?.role === 'owner')
 // Song files (audio and PDFs) across the organization's libraries, against its cap if it has one.
@@ -30,15 +34,10 @@ const teams = ref<Team[]>([])
 const people = ref<Person[]>([])
 const members = ref<OrgMember[]>([])
 
+// Fresh counts (song file space) for the page; the top bar's list may be from a while ago.
 async function loadOrgs() {
   if (app.isLocal || app.needsLogin) return
-  try {
-    orgs.value = await api.orgs()
-    const preferred = app.library?.org_id
-    orgId.value = orgs.value.some((o) => o.id === preferred) ? preferred! : orgs.value[0]?.id || ''
-  } catch (e) {
-    app.fail(e)
-  }
+  await app.loadOrgs()
 }
 
 async function load() {
@@ -58,7 +57,7 @@ async function load() {
 }
 
 watch(() => app.info?.mode, loadOrgs, { immediate: true })
-watch(orgId, load)
+watch(orgId, load, { immediate: true })
 
 async function run(action: () => Promise<unknown>) {
   try {
@@ -163,6 +162,53 @@ function removeMember(m: OrgMember) {
   if (!confirm(`Remove ${m.email} from ${org.value?.name}? They lose access to its libraries.`)) return
   run(() => api.removeOrgMember(orgId.value, m.id))
 }
+
+// ---------------------------------------------------------------- leaving or deleting it
+// Whether you're a member yourself (a site admin can open an organization without being in it).
+const isMember = computed(() => org.value?.member !== false && members.value.some((m) => m.id === app.user?.id))
+const onlyMember = computed(() => members.value.length === 1 && isMember.value)
+const myRole = computed(() => members.value.find((m) => m.id === app.user?.id)?.role)
+const onlyOwner = computed(
+  () => myRole.value === 'owner' && members.value.filter((m) => m.role === 'owner').length === 1,
+)
+const deleteName = ref('')
+const deleting = ref(false)
+
+/** Back to another organization you belong to, once this one is gone from your list. */
+async function afterGone(text: string) {
+  set.clear()
+  app.orgId = ''
+  await app.loadLibraries()
+  app.notify(text)
+  if (!app.org) router.push('/')
+}
+
+async function leave() {
+  const o = org.value
+  if (!o || !confirm(`Leave ${o.name}? You lose its libraries, sets and teams. Someone there can add you again.`)) return
+  try {
+    await api.leaveOrg(o.id)
+    await afterGone(`You left ${o.name}`)
+  } catch (e) {
+    app.fail(e)
+  }
+}
+
+async function deleteOrg() {
+  const o = org.value
+  if (!o || deleteName.value.trim().toLowerCase() !== o.name.trim().toLowerCase()) return
+  if (!confirm(`Delete ${o.name} and all of its libraries, songs, sets and teams? This can't be undone.`)) return
+  deleting.value = true
+  try {
+    await api.deleteOrg(o.id, deleteName.value.trim())
+    deleteName.value = ''
+    await afterGone(`Deleted ${o.name}`)
+  } catch (e) {
+    app.fail(e)
+  } finally {
+    deleting.value = false
+  }
+}
 </script>
 
 <template>
@@ -173,11 +219,10 @@ function removeMember(m: OrgMember) {
         <h2>
           {{ org.name }}
           <button v-if="isAdmin" class="btn secondary small" @click="renameOrg"><Icon name="pen" /> Rename</button>
-          <span class="spacer"></span>
-          <select v-if="orgs.length > 1" v-model="orgId" class="text-input" aria-label="Organization">
-            <option v-for="o in orgs" :key="o.id" :value="o.id">{{ o.name }}</option>
-          </select>
         </h2>
+        <p v-if="app.orgs.filter((o) => o.member !== false).length > 1" class="muted org-switch-note">
+          You're in more than one organization. Switch between them with the name at the top of the page.
+        </p>
         <p v-if="storage" class="org-storage muted">
           <span>Song files: {{ storage.text }}</span>
           <span v-if="storage.percent !== null" class="org-storage-bar" role="meter" :aria-valuenow="storage.percent" aria-valuemin="0" aria-valuemax="100" aria-label="Song file space used">
@@ -277,14 +322,75 @@ function removeMember(m: OrgMember) {
         </div>
         <p v-if="isAdmin && emailOn" class="muted member-invite-note">
           Someone without a Redlark account gets an email with a link to choose their own password.
+          Someone who already has one, in another church say, gets an email saying you added them.
         </p>
+
+        <section v-if="isMember || isOwner" id="org-leave" class="org-leave">
+          <h3>Leave or delete {{ org.name }}</h3>
+          <template v-if="isMember">
+            <p v-if="onlyMember" class="muted">
+              You're its only member, so it can't be left with nobody. Delete it instead, or add someone first.
+            </p>
+            <p v-else-if="onlyOwner" class="muted">
+              You're its only owner. Make someone else an owner above before you leave.
+            </p>
+            <template v-else>
+              <p class="muted">You lose its libraries, sets and teams. Your other organizations stay as they are.</p>
+              <button id="org-leave-button" class="btn secondary" @click="leave">Leave {{ org.name }}</button>
+            </template>
+          </template>
+          <div v-if="isOwner" class="org-delete">
+            <p class="muted">
+              Deleting it removes all of its libraries, songs, sets, files and teams for everyone in it. Their
+              accounts and other organizations stay. Type its name to delete it.
+            </p>
+            <div class="row">
+              <input
+                id="org-delete-name"
+                v-model="deleteName"
+                class="text-input"
+                :placeholder="org.name"
+                :aria-label="`Type ${org.name} to delete it`"
+              />
+              <button
+                id="org-delete-button"
+                class="btn danger"
+                :disabled="deleting || deleteName.trim().toLowerCase() !== org.name.trim().toLowerCase()"
+                @click="deleteOrg"
+              >
+                Delete organization
+              </button>
+            </div>
+          </div>
+        </section>
       </template>
-      <p v-else class="muted">You're not in an organization yet.</p>
+      <p v-else class="muted">
+        You're not in an organization yet. Make one with New organization at the top of the page, or ask
+        someone to add you to theirs.
+      </p>
     </div>
   </div>
 </template>
 
 <style>
+.org-switch-note {
+  margin: -4px 0 8px;
+}
+
+.org-leave {
+  margin-top: 28px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.org-delete {
+  margin-top: 16px;
+}
+
+.org-delete .row {
+  flex-wrap: wrap;
+}
+
 .org-storage {
   display: flex;
   align-items: center;

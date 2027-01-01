@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import orgs
+from .. import accounts, orgs
 from ..context import AppContext
 from ..db.models import ORG_ROLES, Organization, OrgMember, Person, SetRow, Team, User
 from .deps import LibraryAccess, current_user, get_ctx, library_access
@@ -42,28 +42,81 @@ class OrgIn(BaseModel):
     name: str = Field(min_length=1)
 
 
+def _org_out(db: Session, ctx: AppContext, o: Organization, role: str, member: bool = True) -> dict:
+    return {
+        "id": o.id,
+        "name": o.name,
+        "role": role,
+        # False for an organization a site admin can open without belonging to it.
+        "member": member,
+        # Song file space across the org's libraries; limit null means no cap.
+        "storage_used_bytes": orgs.storage_used_bytes(db, o.id),
+        "storage_limit_bytes": orgs.storage_limit_bytes(o, ctx.settings.org_storage_mb),
+    }
+
+
 @router.get("/orgs")
 def list_orgs(ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    """The organizations you belong to, then (site admins only) every other one, marked member false."""
     with _db(ctx) as db:
-        return [
-            {
-                "id": o.id,
-                "name": o.name,
-                "role": role,
-                # Song file space across the org's libraries; limit null means no cap.
-                "storage_used_bytes": orgs.storage_used_bytes(db, o.id),
-                "storage_limit_bytes": orgs.storage_limit_bytes(o, ctx.settings.org_storage_mb),
-            }
-            for o, role in orgs.orgs_for(db, user)
-        ]
+        mine = [_org_out(db, ctx, o, role) for o, role in orgs.orgs_for(db, user)]
+        others = [_org_out(db, ctx, o, "owner", member=False) for o in orgs.other_orgs_for_admin(db, user)]
+        return mine + others
+
+
+class NewOrgIn(OrgIn):
+    # The first library in it (default: named after the organization).
+    library_name: str = Field(default="", max_length=255)
+
+
+# New organizations per person, so a script can't fill the server with them.
+NEW_ORGS_PER_USER = (10, 24 * 60 * 60)
 
 
 @router.post("/orgs", status_code=201)
-def create_org(data: OrgIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+def create_org(data: NewOrgIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    """A new organization with you as its owner and a first library, e.g. a private one of your own
+    or a second church. Your other organizations are unchanged."""
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(400, "An organization needs a name")
+    ctx.limiter.hit(f"new-org:{user.id}", *NEW_ORGS_PER_USER)
     with _db(ctx) as db:
-        org = orgs.create_org(db, data.name, user)
+        org = orgs.create_org(db, name[:255], user)
+        lib = orgs.create_library(db, org.id, data.library_name.strip() or org.name, user)
         db.commit()
-        return {"id": org.id, "name": org.name, "role": "owner"}
+        return {**_org_out(db, ctx, org, "owner"), "library_id": lib.id}
+
+
+class DeleteOrgIn(BaseModel):
+    # The organization's name, typed again, so it isn't deleted by a slip.
+    name: str = Field(max_length=255)
+
+
+@router.delete("/orgs/{org_id}", status_code=204)
+def delete_org(org_id: str, data: DeleteOrgIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    """Delete an organization and everything in it (owners only). Members keep their accounts and
+    their other organizations."""
+    with _db(ctx) as db:
+        org = _need(db, user, org_id, "owner")
+        if data.name.strip().casefold() != org.name.strip().casefold():
+            raise HTTPException(400, "Type the organization's name exactly to delete it")
+        deleted = accounts.delete_organization(db, org_id)
+        db.commit()
+    accounts.remove_library_files(ctx.settings.server_attachments_dir(), deleted)
+
+
+@router.post("/orgs/{org_id}/leave", status_code=204)
+def leave_org(org_id: str, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    """Leave an organization yourself. You lose its libraries; your other organizations stay."""
+    with _db(ctx) as db:
+        if db.get(Organization, org_id) is None:
+            raise HTTPException(404, "Organization not found")
+        try:
+            orgs.leave_org(db, org_id, user.id)
+        except orgs.OrgError as exc:
+            raise _fail(exc)
+        db.commit()
 
 
 @router.patch("/orgs/{org_id}")
@@ -121,7 +174,7 @@ def add_org_member(
     ctx: AppContext = Depends(get_ctx),
     user: User = Depends(current_user),
 ):
-    from .account import find_or_invite
+    from .account import find_or_invite, notify_added
 
     if data.role not in ORG_ROLES:
         raise HTTPException(400, f"Role must be one of {', '.join(ORG_ROLES)}")
@@ -134,11 +187,17 @@ def add_org_member(
         existing = orgs.org_role(db, member, org_id) if not member.is_admin else None
         if existing == "owner" and data.role != "owner":
             _need(db, user, org_id, "owner")
+        was_member = db.scalar(
+            select(OrgMember).where(OrgMember.org_id == org_id, OrgMember.user_id == member.id)
+        ) is not None
         try:
             orgs.add_org_member(db, org_id, member, data.role)
         except orgs.OrgError as exc:
             raise _fail(exc)
         db.commit()
+        if not was_member and not invited:
+            # Someone who already has an account (in another church, say) hears that it's there.
+            notify_added(ctx, tasks, member, user, org.name if org else "an organization")
         return {"id": member.id, "email": member.email, "name": member.name, "role": data.role, "invited": invited}
 
 

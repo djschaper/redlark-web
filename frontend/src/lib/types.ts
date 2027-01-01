@@ -113,6 +113,10 @@ export interface Org {
   id: string
   name: string
   role: OrgRole
+  /** False for an organization a site admin can open without belonging to it. */
+  member?: boolean
+  /** Only when it's just been made: its first library. */
+  library_id?: string
   /** Song file space used across the organization's libraries, and its cap (null: no cap). */
   storage_used_bytes?: number
   storage_limit_bytes?: number | null

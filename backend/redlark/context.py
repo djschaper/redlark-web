@@ -88,7 +88,12 @@ class AppContext:
             return store
 
     # ------------------------------------------------------------ both modes
-    def libraries_for(self, user: User | None) -> list[LibraryInfo]:
+    def libraries_for(self, user: User | None, org_id: str | None = None) -> list[LibraryInfo]:
+        """The libraries a person can open. In the hosted app that's the libraries of the
+        organizations they belong to (all of them as an org admin, else the ones they're added to),
+        or with ``org_id`` just that organization's. Site admins can open any library, but only the
+        organizations they belong to are listed unless they name one, so their library list (and
+        what their device keeps offline) isn't every church on the server."""
         if self.mode == "local":
             assert self.local
             return [LibraryInfo(lib.id, lib.name, "owner", lib.kind, lib.path) for lib in self.local.load().libraries]
@@ -98,38 +103,41 @@ class AppContext:
             shared = dict(db.execute(select(OrgSharedSets.org_id, OrgSharedSets.library_id)).all())
             hidden = set(shared.values())  # listed through shared_sets_id, never as a library
             lib_org = {
-                lib_id: org_id
-                for lib_id, org_id in db.execute(select(OrgLibrary.library_id, OrgLibrary.org_id)).all()
+                lib_id: lib_org_id
+                for lib_id, lib_org_id in db.execute(select(OrgLibrary.library_id, OrgLibrary.org_id)).all()
                 if lib_id not in hidden
             }
 
             def info(lib: Library, role: str) -> LibraryInfo:
-                org_id = lib_org.get(lib.id, "")
+                lib_org_id = lib_org.get(lib.id, "")
                 return LibraryInfo(
                     lib.id,
                     lib.name,
                     role,
                     "sql",
-                    org_id=org_id,
-                    org_name=orgs.get(org_id, ""),
-                    shared_sets_id=shared.get(org_id, "") if org_id else "",
+                    org_id=lib_org_id,
+                    org_name=orgs.get(lib_org_id, ""),
+                    shared_sets_id=shared.get(lib_org_id, "") if lib_org_id else "",
                 )
 
-            if user.is_admin:
-                libs = db.scalars(select(Library).where(Library.id.not_in(hidden)).order_by(Library.name)).all()
-                return [info(lib, "owner") for lib in libs]
             roles: dict[str, str] = {}
+            if user.is_admin and org_id:
+                for lib_id, lib_org_id in lib_org.items():
+                    if lib_org_id == org_id:
+                        roles[lib_id] = "owner"
             admin_orgs = db.scalars(
                 select(OrgMember.org_id).where(OrgMember.user_id == user.id, OrgMember.role.in_(("admin", "owner")))
             ).all()
-            for lib_id, org_id in lib_org.items():
-                if org_id in admin_orgs:
+            for lib_id, lib_org_id in lib_org.items():
+                if lib_org_id in admin_orgs:
                     roles[lib_id] = "owner"
             for lib_id, role in db.execute(
                 select(Membership.library_id, Membership.role).where(Membership.user_id == user.id)
             ).all():
                 if lib_id not in hidden:
-                    roles.setdefault(lib_id, role)
+                    roles.setdefault(lib_id, "owner" if user.is_admin else role)
+            if org_id:
+                roles = {lib_id: role for lib_id, role in roles.items() if lib_org.get(lib_id) == org_id}
             libs = db.scalars(select(Library).where(Library.id.in_(list(roles))).order_by(Library.name)).all()
             return [info(lib, roles[lib.id]) for lib in libs]
 
@@ -160,7 +168,7 @@ class AppContext:
         song_libraries = None
         if shared is not None:
             # Sets made with "All libraries" use songs from the org's libraries this person can open.
-            song_libraries = [lib.id for lib in self.libraries_for(user) if lib.org_id == shared.org_id]
+            song_libraries = [lib.id for lib in self.libraries_for(user, shared.org_id)]
         store = SqlStore(
             self.sessions,
             library_id,

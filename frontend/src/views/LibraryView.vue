@@ -67,7 +67,8 @@ async function newOnlineLibrary() {
   const name = prompt('Name for the new library')
   if (!name) return
   try {
-    const lib = await api.createLibrary({ name })
+    // In the organization picked in the top bar.
+    const lib = await api.createLibrary({ name, org_id: app.orgId || undefined })
     await app.loadLibraries()
     app.libraryId = lib.id
   } catch (e) {

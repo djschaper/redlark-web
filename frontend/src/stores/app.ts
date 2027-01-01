@@ -5,7 +5,7 @@ import { chordColor } from '../lib/chordColor'
 import { applyColors } from '../lib/colors'
 import { libraryForLastSet, readLastSet } from '../lib/lastSet'
 import type { SearchField } from '../lib/search'
-import type { AppInfo, LibraryInfo, SongLayout, SongListMode, SongSummary, Theme, ViewMode } from '../lib/types'
+import type { AppInfo, LibraryInfo, Org, SongLayout, SongListMode, SongSummary, Theme, ViewMode } from '../lib/types'
 
 const LS_THEME = 'redlark.theme'
 const LS_VIEW = 'redlark.view'
@@ -14,6 +14,7 @@ const LS_DEFAULT_LIB = 'redlark.defaultLibrary' // the library to open first, ch
 const LS_SONG_LIST = 'redlark.songList'
 const LS_ALL = 'redlark.allLibraries' // "All libraries" picked in the Songs panel
 const LS_LAYOUT = 'redlark.layout' // song preview layout
+const LS_ORG = 'redlark.org' // the organization picked in the top bar (hosted app)
 
 function lsGet(key: string): string | null {
   try {
@@ -43,7 +44,15 @@ function lsSet(key: string, value: string): void {
 
 export const useAppStore = defineStore('app', () => {
   const info = ref<AppInfo | null>(null)
+  // Hosted app: someone can belong to several organizations (churches, or a private one of their
+  // own) and works in one at a time, picked in the top bar. allLibraries is every library they can
+  // open; libraries is the picked organization's, which is all the rest of the app sees.
+  const allLibraries = ref<LibraryInfo[]>([])
   const libraries = ref<LibraryInfo[]>([])
+  const orgs = ref<Org[]>([])
+  const orgsLoaded = ref(false)
+  const orgId = ref<string>(lsGet(LS_ORG) || '')
+  const org = computed(() => orgs.value.find((o) => o.id === orgId.value) ?? null)
   const libraryId = ref<string>('')
   const defaultLibraryId = ref<string>(lsGet(LS_DEFAULT_LIB) || '')
   const songs = ref<SongSummary[]>([])
@@ -100,6 +109,7 @@ export const useAppStore = defineStore('app', () => {
   // effect, so the browser bar gets the theme's header color.
   watchEffect(() => applyColors(dark.value), { flush: 'post' })
   watch(defaultLibraryId, (v) => lsSet(LS_DEFAULT_LIB, v))
+  watch(orgId, (v) => lsSet(LS_ORG, v))
   watch(view, (v) => lsSet(LS_VIEW, v))
   watch(layout, (v) => lsSet(LS_LAYOUT, v))
   watch(songListMode, (v) => lsSet(LS_SONG_LIST, v))
@@ -149,13 +159,63 @@ export const useAppStore = defineStore('app', () => {
 
   async function loadLibraries() {
     try {
-      libraries.value = await api.libraries()
+      allLibraries.value = await api.libraries()
     } catch (e) {
       if (e instanceof ApiError && e.status === 401 && info.value) {
         info.value.user = null
         return
       }
       throw e
+    }
+    await loadOrgs()
+    pickOrg()
+    await showOrg()
+  }
+
+  /** The organizations this person belongs to (and, for site admins, the others). With no signal,
+   * the ones their saved libraries are in. */
+  async function loadOrgs() {
+    if (isLocal.value || !info.value?.user) {
+      orgs.value = []
+      orgsLoaded.value = false
+      return
+    }
+    try {
+      orgs.value = await api.orgs()
+      orgsLoaded.value = true
+    } catch {
+      const seen = new Map<string, Org>()
+      for (const l of allLibraries.value) {
+        if (l.org_id && !seen.has(l.org_id)) seen.set(l.org_id, { id: l.org_id, name: l.org_name || '', role: 'member', member: true })
+      }
+      orgs.value = [...seen.values()]
+      orgsLoaded.value = true
+    }
+  }
+
+  /** Which organization to show: the one picked before, else the one of the library that opens first. */
+  function pickOrg() {
+    const mine = orgs.value.filter((o) => o.member !== false)
+    if (orgs.value.some((o) => o.id === orgId.value)) return
+    const lastSetLib = libraryForLastSet(readLastSet(), info.value?.user?.id ?? null, allLibraries.value)
+    const preferred = [lastSetLib, defaultLibraryId.value, lsGet(LS_LIB)]
+    const lib = preferred.map((id) => allLibraries.value.find((l) => l.id === id)).find((l) => l?.org_id)
+    orgId.value = lib?.org_id || mine[0]?.id || ''
+  }
+
+  /** The picked organization's libraries, and the library to open in it. */
+  async function showOrg() {
+    const picked = org.value
+    if (!picked) {
+      libraries.value = allLibraries.value
+    } else if (picked.member === false) {
+      // A site admin looking at an organization they don't belong to.
+      libraries.value = await api.libraries(picked.id).catch((e) => {
+        fail(e)
+        return []
+      })
+    } else {
+      libraries.value = allLibraries.value.filter((l) => !l.org_id || l.org_id === picked.id)
     }
     // The library of the set last open in the Set panel comes first, so a refresh brings that set back
     // (stores/set reopens it) even when another library is the one to open first.
@@ -164,6 +224,15 @@ export const useAppStore = defineStore('app', () => {
     const pick = preferred.find((id) => id && libraries.value.some((l) => l.id === id))
     libraryId.value = pick || libraries.value[0]?.id || ''
     await loadSongs()
+  }
+
+  /** Work in another organization: its libraries, teams and sets. */
+  async function switchOrg(id: string) {
+    if (id === orgId.value) return
+    orgId.value = id
+    songSearch.value = ''
+    librarySongs.value = {}
+    await showOrg()
   }
 
   async function loadSongs() {
@@ -195,6 +264,9 @@ export const useAppStore = defineStore('app', () => {
     await api.logout()
     if (info.value) info.value.user = null
     libraries.value = []
+    allLibraries.value = []
+    orgs.value = []
+    orgsLoaded.value = false
     songs.value = []
     librarySongs.value = {}
   }
@@ -207,9 +279,9 @@ export const useAppStore = defineStore('app', () => {
   })
 
   return {
-    info, libraries, libraryId, defaultLibraryId, songs, songsLoading, theme, dark, view, layout, highlightChords, songListMode, songSearch, toast,
+    info, libraries, allLibraries, orgs, orgsLoaded, orgId, org, libraryId, defaultLibraryId, songs, songsLoading, theme, dark, view, layout, highlightChords, songListMode, songSearch, toast,
     songSearchField, songsFromAll, librarySongs, sharedSetsId, setsShared, setsLibraryId, canEditSets,
     isLocal, user, library, canEdit, needsLogin,
-    load, loadLibraries, loadSongs, loadLibrarySongs, logout, notify, fail,
+    load, loadLibraries, loadOrgs, switchOrg, loadSongs, loadLibrarySongs, logout, notify, fail,
   }
 })

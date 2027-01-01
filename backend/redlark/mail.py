@@ -144,6 +144,21 @@ def email_changed_notice(settings: Settings, name: str, new_email: str, url: str
     )
 
 
+def added_message(settings: Settings, inviter: str, place: str, url: str) -> tuple[str, str]:
+    """Sent to someone who already has a Redlark account when they're added to another library or
+    organization, so they know it's there (and can leave it if they don't know who this is)."""
+    return (
+        f"{inviter} added you to {place} on Redlark",
+        "Hi,\n\n"
+        f"{inviter} added you to {place} on Redlark. Sign in with this email address to see it:\n\n"
+        f"{url}\n\n"
+        "If you belong to more than one organization, switch between them with the organization name at "
+        "the top of the page. Your other organizations and libraries are unchanged.\n\n"
+        "If you don't know who this is, you can leave it from the Teams page. If you haven't chosen a "
+        "password yet, use Forgot password? on the sign-in page.\n",
+    )
+
+
 def invite_message(settings: Settings, inviter: str, place: str, url: str) -> tuple[str, str]:
     """Sent to someone added to a library or organization who has no Redlark account yet."""
     return (

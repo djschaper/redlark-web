@@ -7,6 +7,7 @@ import { offlineSupported } from '../lib/offline'
 import { unseenCount } from '../lib/whatsNew'
 import { useAppStore } from '../stores/app'
 import Icon from './Icon.vue'
+import OrgSwitcher from './OrgSwitcher.vue'
 
 const app = useAppStore()
 const router = useRouter()
@@ -39,6 +40,7 @@ function go(path: string) {
 <template>
   <header id="header" class="menu">
     <h1 id="page-title"><RouterLink to="/"><span class="brand-dot" aria-hidden="true"></span>Redlark</RouterLink></h1>
+    <OrgSwitcher />
 
     <nav id="nav" aria-label="Main">
       <RouterLink class="menu-button" to="/" exact-active-class="active">Songs</RouterLink>
@@ -161,6 +163,7 @@ function go(path: string) {
   align-items: center;
   gap: 8px;
   justify-content: flex-end;
+  margin-left: auto;
 }
 
 #profile {
@@ -298,7 +301,7 @@ function go(path: string) {
     display: none;
   }
   #page-title {
-    flex: 1;
+    flex: none;
     font-size: 17px;
   }
   .mobile-only {

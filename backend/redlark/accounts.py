@@ -145,6 +145,24 @@ def delete_account(db: Session, user_id: str) -> list[str]:
     return plan.delete_libraries
 
 
+def delete_organization(db: Session, org_id: str) -> list[str]:
+    """Delete an organization with all of its libraries, songs, sets, attachments, teams and people.
+    Its members keep their accounts and their other organizations. Flushes but doesn't commit.
+    Returns the ids of the libraries deleted, for ``remove_library_files`` once committed."""
+    org = db.get(Organization, org_id)
+    if org is None:
+        return []
+    lib_ids = list(db.scalars(select(OrgLibrary.library_id).where(OrgLibrary.org_id == org_id)))
+    for lib_id in lib_ids:
+        lib = db.get(Library, lib_id)
+        if lib is not None:
+            db.delete(lib)
+    db.flush()
+    db.delete(org)
+    db.flush()
+    return lib_ids
+
+
 _ID = re.compile(r"^[A-Za-z0-9-]+$")
 
 
