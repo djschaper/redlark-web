@@ -4,6 +4,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import App from './App.vue'
 import { installErrorReporting } from './lib/errorReport'
 import { listenForInstall } from './lib/install'
+import { installStaleBuildRecovery } from './lib/staleBuild'
 import '@fontsource-variable/inter'
 import './styles/main.css'
 import HomeView from './views/HomeView.vue'
@@ -41,5 +42,7 @@ const router = createRouter({
 listenForInstall()
 
 const app = createApp(App)
-installErrorReporting(app)
+const reportError = installErrorReporting(app)
+// A tab left open across an update reloads itself when it can't find the old build's files.
+installStaleBuildRecovery(router, reportError)
 app.use(createPinia()).use(router).mount('#app')

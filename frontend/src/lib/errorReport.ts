@@ -4,6 +4,7 @@
  */
 import type { App } from 'vue'
 import { ApiError } from './api'
+import { isReloading } from './staleBuild'
 
 export interface ClientErrorReport {
   message: string
@@ -72,9 +73,16 @@ function post(report: ClientErrorReport) {
   }).catch(() => {})
 }
 
-/** Watch for uncaught errors in the page and in Vue components. Call once, before mounting. */
+/**
+ * Watch for uncaught errors in the page and in Vue components. Call once, before mounting.
+ * Returns a function for reporting an error that was caught but should still be sent.
+ */
 export function installErrorReporting(app: App, send: (report: ClientErrorReport) => void = post) {
-  const report = createReporter(send)
+  const sendOnce = createReporter(send)
+  // While the page reloads for a new build (staleBuild.ts), the old page's errors aren't Redlark's to fix.
+  const report = (r: ClientErrorReport | null) => {
+    if (!isReloading()) sendOnce(r)
+  }
   const here = () => window.location.pathname
   window.addEventListener('error', (e) => report(toReport(e.error ?? e.message, 'error', here())))
   window.addEventListener('unhandledrejection', (e) => report(toReport(e.reason, 'unhandledrejection', here())))
@@ -84,4 +92,5 @@ export function installErrorReporting(app: App, send: (report: ClientErrorReport
     if (r) r.message = `${r.message} (${info})`.slice(0, 500)
     report(r)
   }
+  return (err: unknown) => report(toReport(err, 'error', here()))
 }
