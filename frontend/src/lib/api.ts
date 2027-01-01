@@ -205,7 +205,8 @@ export const api = {
     request<LibraryInfo>('POST', '/api/libraries', data),
   updateLibrary: (id: string, data: { name?: string; set_song_path?: string; path?: string }) =>
     request<LibraryInfo>('PATCH', lib(id), data),
-  deleteLibrary: (id: string) => request<void>('DELETE', lib(id)),
+  /** Desktop app: forget a library. Hosted app: delete it for everyone, with its name typed again. */
+  deleteLibrary: (id: string, name = '') => request<void>('DELETE', lib(id), name ? { name } : undefined),
   /** Copy a library (songs, sets and files) into another of your organizations, as a new library you own. */
   copyLibrary: (id: string, data: { org_id: string; name?: string }) =>
     request<LibraryCopied>('POST', `${lib(id)}/copy`, data),

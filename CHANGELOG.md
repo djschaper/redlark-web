@@ -14,6 +14,9 @@ hasn't opened What's new since.
 -->
 
 ## 2026-12-31
+- **Delete a library.** On the Libraries page, a library's owner (or an admin of its organization)
+  can now delete it with Delete, after typing its name. Its songs, sets and files go for everyone who
+  uses it; songs from it in sets made with All libraries stay there by name.
 - **Copy a library to another organization.** On the Libraries page, a library's owner who also runs
   another organization can copy the whole library there, with its songs, sets and files. The copy is
   a new library of its own there; who can use it and set rosters stay with the original.

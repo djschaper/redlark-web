@@ -169,6 +169,8 @@ LIBRARY_COPY = (
     "frontend/src/components/LibraryCopy.vue",
     "backend/redlark/library_copy.py",
 )
+# Deleting a library from the Libraries page, with its name typed again.
+LIBRARY_DELETE = ("frontend/src/components/LibraryDelete.vue",)
 # A set with songs from more than one library ("All libraries"), before and after saving it.
 MIXED_SET = (
     "frontend/src/stores/set.ts",
@@ -288,6 +290,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "library": LIBRARY_PAGE,
     "libraries": LIBRARIES_PAGE,
     "copy": LIBRARY_COPY,
+    "delete": LIBRARY_DELETE,
     "reports": REPORTS_PAGE,
     "whatsnew": WHATS_NEW,
     "feedback": FEEDBACK,
@@ -843,6 +846,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 libraries_page(page, base, label, mobile, snap)
             if want("copy"):
                 library_copy(page, base, label, mobile, snap)
+            if want("delete"):
+                library_delete(page, base, label, mobile, snap)
             if want("whatsnew"):
                 whats_new(page, base, label, mobile, snap)
             if want("feedback"):
@@ -1093,6 +1098,48 @@ def email_change(page, base: str, label: str, snap) -> None:
     page.locator(".login-card .error-text").wait_for()
     snap(page, f"{label}-email-change-expired.png", f"The emailed link, opened after it expired ({label})")
     page.unroute("**/api/auth/confirm-email-change")
+
+
+def library_delete(page, base: str, label: str, mobile: bool, snap) -> None:
+    """Deleting a library from the Libraries page: a library made for this ("Old songs", in Alex's
+    organization, with a song in it), its Delete form with the name part typed, then the page once
+    it's deleted. The other libraries are left as they were."""
+    name = "Old songs"
+    alex = httpx.Client(base_url=base, timeout=30)
+    _ok(alex.post("/api/auth/login", json={"email": EMAIL, "password": PASSWORD}))
+    grace = next(lib for lib in _ok(alex.get("/api/libraries")) if lib["name"] == "Grace Church")
+    lib = _ok(alex.post("/api/libraries", json={"name": name, "org_id": grace["org_id"]}))
+    _ok(alex.post(f"/api/libraries/{lib['id']}/songs", json={"title": "Sample hymn", "key": "G"}))
+    size = page.viewport_size
+
+    def accept(dialog) -> None:
+        dialog.accept()  # "Delete Old songs and all of its songs, sets and files for everyone?"
+
+    page.on("dialog", accept)
+    try:
+        page.set_viewport_size({"width": size["width"], "height": 1600})
+        page.goto(f"{base}/libraries")
+        card = page.locator("section.library-card", has=page.locator(f"input[aria-label='Name of {name}']"))
+        card.get_by_role("button", name="Delete").first.wait_for()
+        snap(card, f"{label}-delete-button.png", f"A library on the Libraries page, with Delete for its owner ({label})")
+        card.get_by_role("button", name="Delete").first.click()
+        form = card.locator(".library-delete-form")
+        form.locator("input").fill("Old so")
+        snap(card, f"{label}-delete-form.png", f"Delete opened, with the name not typed in full yet ({label})")
+        form.locator("input").fill(name.lower())
+        form.get_by_role("button", name=f"Delete {name}").click()
+        page.locator(".toast", has_text=f"Deleted {name}").wait_for()
+        card.wait_for(state="detached")
+        if any(x["id"] == lib["id"] for x in _ok(alex.get("/api/libraries"))):
+            raise SystemExit(f"{name} is still listed after deleting it")
+        if alex.get(f"/api/libraries/{lib['id']}/songs").status_code != 404:
+            raise SystemExit(f"{name}'s songs can still be opened after deleting it")
+        snap(page, f"{label}-delete-done.png", f"The Libraries page once {name} is deleted ({label})")
+    finally:
+        page.remove_listener("dialog", accept)
+        page.set_viewport_size(size)
+        if any(x["id"] == lib["id"] for x in _ok(alex.get("/api/libraries"))):
+            alex.request("DELETE", f"/api/libraries/{lib['id']}", json={"name": name})
 
 
 def library_copy(page, base: str, label: str, mobile: bool, snap) -> None:
