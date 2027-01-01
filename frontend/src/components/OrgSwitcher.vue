@@ -1,10 +1,11 @@
 <script setup lang="ts">
-// The organization picker at the right of the top bar, beside the profile circle (hosted app). Someone can belong to several organizations,
-// like two churches or a private one of their own, and works in one at a time: its libraries, sets
-// and teams. Site admins also see the organizations they don't belong to. "New organization" makes
-// one with them as owner and a first library, then switches to it.
-import { computed, nextTick, ref } from 'vue'
-import { api } from '../lib/api'
+// The organization picker at the right of the top bar, beside the profile circle (hosted app). It's
+// only there for someone in more than one organization, like two churches or a private one of their
+// own, who works in one at a time: its libraries, sets and teams. Site admins also see the
+// organizations they don't belong to. Making, renaming, leaving and deleting them is on the
+// Organizations page (from the menu), which the picker links to.
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import type { Org } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { useSetStore } from '../stores/set'
@@ -12,21 +13,18 @@ import Icon from './Icon.vue'
 
 const app = useAppStore()
 const set = useSetStore()
+const router = useRouter()
 const open = ref(false)
-const creating = ref(false)
-const newName = ref('')
-const busy = ref(false)
-const nameInput = ref<HTMLInputElement | null>(null)
 
 const mine = computed(() => app.orgs.filter((o) => o.member !== false))
 const others = computed(() => app.orgs.filter((o) => o.member === false))
-const label = computed(() => app.org?.name || 'No organization')
+// Someone in one organization has nothing to pick (a site admin can still open the others).
+const shown = computed(() => !app.isLocal && !!app.user && app.orgsLoaded && (mine.value.length > 1 || others.value.length > 0))
+const label = computed(() => app.org?.name || 'Pick an organization')
 const ROLE_TEXT: Record<Org['role'], string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
 
 function close() {
   open.value = false
-  creating.value = false
-  newName.value = ''
 }
 
 /** The Set panel holds songs from the organization it was built in, so it starts empty in another. */
@@ -49,40 +47,21 @@ async function pick(o: Org) {
   }
 }
 
-async function startCreate() {
-  creating.value = true
-  await nextTick()
-  nameInput.value?.focus()
-}
-
-async function create() {
-  const name = newName.value.trim()
-  if (!name || busy.value) return
-  if (!leaveSetBehind()) return
-  busy.value = true
-  try {
-    const made = await api.createOrg(name)
-    close()
-    app.orgId = made.id
-    await app.loadLibraries()
-    app.notify(`Made ${made.name}. You're its owner.`)
-  } catch (e) {
-    app.fail(e)
-  } finally {
-    busy.value = false
-  }
+function manage() {
+  close()
+  router.push('/organizations')
 }
 </script>
 
 <template>
-  <div v-if="!app.isLocal && app.user && app.orgsLoaded" id="org-switcher" class="org-switcher" :class="{ open }">
+  <div v-if="shown" id="org-switcher" class="org-switcher" :class="{ open }">
     <button
       id="org-switcher-button"
       class="org-switcher-button"
       :aria-expanded="open"
       aria-haspopup="true"
       :title="label"
-      @click="open ? close() : (open = true)"
+      @click="open = !open"
     >
       <span class="org-switcher-name">{{ label }}</span>
       <Icon name="chevronDown" class="org-switcher-chevron" />
@@ -122,24 +101,7 @@ async function create() {
         </div>
       </template>
       <div class="org-switcher-divider"></div>
-      <form v-if="creating" class="org-switcher-new" @submit.prevent="create">
-        <label for="org-switcher-new-name">New organization</label>
-        <input
-          id="org-switcher-new-name"
-          ref="nameInput"
-          v-model="newName"
-          class="text-input"
-          maxlength="255"
-          placeholder="Name, like My songs or Hope Church"
-          @keydown.esc="close"
-        />
-        <p class="org-switcher-hint">You'll be its owner, with a library to start. Your other organizations stay as they are.</p>
-        <div class="row">
-          <button type="submit" class="btn small" :disabled="!newName.trim() || busy">Create</button>
-          <button type="button" class="btn secondary small" @click="creating = false">Cancel</button>
-        </div>
-      </form>
-      <button v-else id="org-switcher-new" @click="startCreate"><Icon name="plus" />New organization</button>
+      <button id="org-switcher-manage" @click="manage"><Icon name="gear" />Manage organizations</button>
     </div>
   </div>
 </template>
@@ -259,48 +221,6 @@ async function create() {
   height: 1px;
   margin: 6px 0;
   background: var(--border);
-}
-
-.org-switcher-new {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px 6px 6px;
-}
-
-.org-switcher-new label {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-/* The popover's plain-button look would otherwise win over the form's real buttons. */
-.org-switcher-menu .org-switcher-new .btn {
-  background: var(--accent);
-  color: var(--on-accent);
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  min-height: 32px;
-  padding: 0 12px;
-  justify-content: center;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.org-switcher-menu .org-switcher-new .btn:disabled {
-  opacity: 0.45;
-}
-
-.org-switcher-menu .org-switcher-new .btn.secondary {
-  background: var(--surface);
-  color: var(--text);
-  border-color: var(--border-strong);
-  font-weight: 500;
-}
-
-.org-switcher-hint {
-  margin: 0;
-  color: var(--text-2);
-  font-size: 12px;
 }
 
 @media (max-width: 900px) {

@@ -235,10 +235,12 @@ WELCOME = (
 # Adding someone without an account when email is set up: no starting password, an emailed invite,
 # and the page its link opens to choose their own password.
 INVITE = ("frontend/src/views/LibraryView.vue", "frontend/src/views/OrgView.vue")
-# The organization picker in the top bar: Alex is also in Riverside Church (added by its owner),
-# switching to it, making a new organization, and leaving or deleting one on the Teams page.
+# The organization picker beside the profile circle, there only for someone in more than one: Alex is
+# also in Riverside Church (added by its owner). Switching to it, and the Organizations page (from the
+# menu) for renaming, leaving, deleting and making one.
 ORG_SWITCHER = (
     "frontend/src/components/OrgSwitcher.vue",
+    "frontend/src/views/OrganizationsView.vue",
     "frontend/src/stores/app.ts",
     "frontend/src/views/OrgView.vue",
     "backend/redlark/api/orgs.py",
@@ -596,9 +598,9 @@ def invite_pages(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
 
 
 def org_switcher(browser, ctx_opts, page, base: str, label: str, mobile: bool, snap) -> None:
-    """The organization picker: Alex's two churches, a new organization, switching to Riverside Church,
-    and the end of the Teams page in each (leave it, or as its only owner, delete it). Then a site
-    admin's picker, with the organizations they can open without belonging to them."""
+    """The organization picker: Alex's two churches, switching to Riverside Church and back, then the
+    Organizations page. Also the top bar of someone in one organization (no picker), and a site admin's
+    picker, with the organizations they can open without belonging to them."""
 
     def accept(dialog) -> None:
         dialog.accept()  # "Switching organizations clears the set you haven't saved"
@@ -608,42 +610,51 @@ def org_switcher(browser, ctx_opts, page, base: str, label: str, mobile: bool, s
         page.goto(f"{base}/")
         page.locator("#song-list li.song").first.wait_for()
         button = page.locator("#org-switcher-button")
-        button.click()
         menu = page.locator("#org-switcher-menu")
+        button.click()
         menu.wait_for()
-        snap(page, f"{label}-org-switcher.png", f"The organization picker in the top bar: Alex's two churches ({label})")
-        page.locator("button#org-switcher-new").click()
-        page.locator("#org-switcher-new-name").fill("Alex's practice songs")
-        snap(
-            page if mobile else menu,
-            f"{label}-org-new.png",
-            f"New organization, from the picker: Alex would own it, with a library to start ({label})",
-        )
-        menu.get_by_role("button", name="Cancel").click()
+        snap(page, f"{label}-org-switcher.png", f"The organization picker beside the profile circle: Alex's two churches ({label})")
         menu.locator(".org-switcher-item", has_text=RIVERSIDE[2]).click()
         page.locator("#org-switcher-button", has_text=RIVERSIDE[2]).wait_for()
         page.locator("#song-list li.song", has_text=RIVERSIDE_SONGS[0][0]).wait_for()
         snap(page, f"{label}-org-riverside.png", f"After switching: Riverside Church's library and songs ({label})")
-        page.goto(f"{base}/org")
-        leave = page.locator("#org-leave")
-        leave.wait_for()
-        leave.scroll_into_view_if_needed()
-        snap(leave, f"{label}-org-leave.png", f"Teams page in Riverside Church, where Alex is a member: Leave ({label})")
         button.click()
         menu.locator(".org-switcher-item", has_text="Grace Church").click()
         page.locator("#org-switcher-button", has_text="Grace Church").wait_for()
-        page.get_by_text("Sunday band").first.wait_for()
-        leave.wait_for()
-        leave.scroll_into_view_if_needed()
-        snap(
-            leave,
-            f"{label}-org-delete.png",
-            f"Teams page in Grace Church, where Alex is the only owner: delete it, with its name typed ({label})",
-        )
+        page.locator("#song-list li.song").first.wait_for()
     finally:
         page.remove_listener("dialog", accept)
+
+    open_menu(page, mobile)
+    page.locator("#organizations-button").click()
+    page.wait_for_url(lambda u: "/organizations" in u)
+    page.locator(".org-card", has_text=RIVERSIDE[2]).wait_for()
     if mobile:
+        show_whole_panel(page)
+    snap(
+        page,
+        f"{label}-organizations.png",
+        f"Organizations, from the menu: Alex's churches, with rename, leave and delete, and New organization ({label})",
+        full=True,
+    )
+    grace = page.locator('.org-card[data-org="Grace Church"]')
+    grace.get_by_role("button", name="Delete").click()
+    grace.locator(".org-card-delete").wait_for()
+    snap(grace, f"{label}-organizations-delete.png", f"Deleting an organization: its name is typed again ({label})")
+    if mobile:
+        fits_without_sideways_scroll(page, "Organizations page")
+        page.set_viewport_size(ctx_opts["viewport"])
         return
+
+    solo = browser.new_context(**ctx_opts)
+    spage = solo.new_page()
+    sign_in(spage, base, SOLO[0])
+    spage.goto(f"{base}/")
+    spage.locator("#header").wait_for()
+    spage.locator("#song-list li.song").first.wait_for()
+    snap(spage.locator("#header"), f"{label}-header-one-org.png", "Someone in one organization: no picker in the top bar (desktop)")
+    solo.close()
+
     admin = browser.new_context(**ctx_opts)
     apage = admin.new_page()
     sign_in(apage, base, ADMIN_EMAIL)

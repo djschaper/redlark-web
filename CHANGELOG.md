@@ -15,9 +15,10 @@ hasn't opened What's new since.
 
 ## 2026-12-31
 - **More than one organization.** One account can now belong to several organizations, like two
-  churches or a private one of your own. Switch between them with the organization name at the top
-  of the page, or make a new one there. Each keeps its own libraries, sets and teams. The Teams page
-  lets you leave an organization, and owners can delete one.
+  churches or a private one of your own, each with its own libraries, sets and teams. If you're in
+  more than one, switch between them with the organization name beside your profile circle. The new
+  Organizations page in the menu lists yours, and lets you rename one, leave one, make a new one, or
+  delete one you own.
 - **People lists fit on phones.** On a library's page and the Teams page, each person now shows as
   their name and email with the role and Remove underneath, so nothing runs off the edge of a phone.
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import accounts, orgs
@@ -49,6 +49,8 @@ def _org_out(db: Session, ctx: AppContext, o: Organization, role: str, member: b
         "role": role,
         # False for an organization a site admin can open without belonging to it.
         "member": member,
+        # Accounts in it, so the Organizations page can say when you're the only one.
+        "member_count": db.scalar(select(func.count()).select_from(OrgMember).where(OrgMember.org_id == o.id)) or 0,
         # Song file space across the org's libraries; limit null means no cap.
         "storage_used_bytes": orgs.storage_used_bytes(db, o.id),
         "storage_limit_bytes": orgs.storage_limit_bytes(o, ctx.settings.org_storage_mb),

@@ -154,7 +154,7 @@ def added_message(settings: Settings, inviter: str, place: str, url: str) -> tup
         f"{url}\n\n"
         "If you belong to more than one organization, switch between them with the organization name at "
         "the top of the page. Your other organizations and libraries are unchanged.\n\n"
-        "If you don't know who this is, you can leave it from the Teams page. If you haven't chosen a "
+        "If you don't know who this is, you can leave it from Organizations in the menu. If you haven't chosen a "
         "password yet, use Forgot password? on the sign-in page.\n",
     )
 

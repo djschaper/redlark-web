@@ -68,6 +68,7 @@ def test_make_another_org_and_list_each_ones_libraries(server):
     assert r.status_code == 201, r.text
     mine = r.json()
     assert mine["role"] == "owner" and mine["member"] is True and mine["library_id"]
+    assert mine["member_count"] == 1
 
     listed = derek.get("/api/orgs").json()
     assert {o["name"] for o in listed} == {home["name"], "My songs"}
@@ -118,6 +119,7 @@ def test_added_to_another_church_keeps_both(tmp_path, outbox):
         "Grace Church": "owner",
         "Hope Church": "member",
     }
+    assert _org(amy, "Hope Church")["member_count"] == 2
     # He already has an account, so he's told he was added (and not sent an invite to set a password).
     assert [m["To"] for m in outbox] == ["derek@x.org"]
     assert "Amy added you to Hope Church" in outbox[0]["Subject"]
