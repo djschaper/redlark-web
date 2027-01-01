@@ -309,6 +309,15 @@ async function create() {
   .org-switcher {
     flex: 0 1 auto;
   }
+  /* The full width of a phone, under the top bar, so it never runs off the right edge. */
+  .org-switcher-menu {
+    position: fixed;
+    top: 56px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+  }
   .org-switcher-button {
     max-width: 100%;
     height: 32px;
