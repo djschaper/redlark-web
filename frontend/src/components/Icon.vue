@@ -57,7 +57,7 @@ import comment from '@fortawesome/fontawesome-free/svgs/regular/comment.svg?raw'
 import bullhorn from '@fortawesome/fontawesome-free/svgs/solid/bullhorn.svg?raw'
 import inbox from '@fortawesome/fontawesome-free/svgs/solid/inbox.svg?raw'
 import userShield from '@fortawesome/fontawesome-free/svgs/solid/user-shield.svg?raw'
-import building from '@fortawesome/fontawesome-free/svgs/solid/building.svg?raw'
+import buildingColumns from '@fortawesome/fontawesome-free/svgs/solid/building-columns.svg?raw'
 import { computed } from 'vue'
 
 // Drawn for Redlark (Font Awesome Free has neither): a metronome for tempo, and a clip-on (trigger) capo seen from the side.
@@ -93,7 +93,7 @@ const ICONS = {
   headphones, paperclip, bookOpen, fileAudio, arrowUp, arrowDown,
   tag, tags,
   cloudArrowDown, mobileScreen, arrowUpFromBracket, squarePlus, calendar,
-  check, comment, bullhorn, inbox, userShield, building,
+  check, comment, bullhorn, inbox, userShield, buildingColumns,
   metronome, capo, fit, ellipsis,
 } as const
 
