@@ -14,6 +14,9 @@ hasn't opened What's new since.
 -->
 
 ## 2026-12-31
+- **Copy a library to another organization.** On the Libraries page, a library's owner who also runs
+  another organization can copy the whole library there, with its songs, sets and files. The copy is
+  a new library of its own there; who can use it and set rosters stay with the original.
 - **More than one organization.** One account can now belong to several organizations, like two
   churches or a private one of your own, each with its own libraries, sets and teams. If you're in
   more than one, switch between them with the organization name beside your profile circle. The new

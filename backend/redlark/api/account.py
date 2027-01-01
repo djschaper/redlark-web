@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from .. import __version__, accounts, auth, mail, orgs, ratelimit, suppressions, welcome
+from .. import __version__, accounts, auth, library_copy, mail, orgs, ratelimit, suppressions, welcome
 from ..auth import (
     SESSION_COOKIE,
     authenticate,
@@ -706,6 +706,55 @@ def delete_library(library_id: str, ctx: AppContext = Depends(get_ctx), user: Us
         if lib:
             db.delete(lib)
             db.commit()
+
+
+class CopyLibraryIn(BaseModel):
+    # The organization to copy it into: one you're an admin or owner of.
+    org_id: str = Field(min_length=1, max_length=36)
+    # The copy's name (default: the library's own); "(copy)" is added if the organization already has one.
+    name: str = Field(default="", max_length=255)
+
+
+# Library copies per person a day, so a script can't fill the server with copies of one library.
+COPIES_PER_USER = (20, 24 * 60 * 60)
+
+
+@router.post("/libraries/{library_id}/copy", status_code=201)
+def copy_library(
+    library_id: str, data: CopyLibraryIn, ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)
+):
+    """Copy a whole library (songs, sets and song files) into another of your organizations, as a new
+    library you own there. Needs owner access to the library and admin access to the organization,
+    the same as renaming the one and adding a library to the other. Who can use it, set rosters and
+    "All libraries" sets stay behind (see library_copy.py)."""
+    _server_only(ctx)
+    assert ctx.sessions and user
+    with ctx.sessions() as db:
+        if db.get(Library, library_id) is None or membership_role(db, user, library_id) is None:
+            raise HTTPException(404, "Library not found")
+        if not role_at_least(membership_role(db, user, library_id), "owner"):
+            raise HTTPException(403, "Only library owners can copy a library")
+        org = db.get(Organization, data.org_id)
+        role = orgs.org_role(db, user, data.org_id) if org else None
+        if role is None:
+            raise HTTPException(404, "Organization not found")
+        if not orgs.org_role_at_least(role, "admin"):
+            raise HTTPException(403, "Only organization admins can add libraries to it")
+        ctx.limiter.hit(f"copy-library:{user.id}", *COPIES_PER_USER)
+        try:
+            result = library_copy.copy_library(
+                db,
+                user,
+                library_id,
+                org.id,
+                data.name,
+                attachments_root=ctx.settings.server_attachments_dir(),
+                default_storage_mb=ctx.settings.org_storage_mb,
+                server_max_bytes=ctx.settings.attachments_max_total_mb * 1024 * 1024,
+            )
+        except library_copy.CopyError as exc:
+            raise HTTPException(exc.status, str(exc))
+        return result.to_json()
 
 
 class MemberIn(BaseModel):

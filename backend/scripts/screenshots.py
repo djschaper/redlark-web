@@ -164,6 +164,11 @@ LIBRARIES_PAGE = (
     "frontend/src/components/LibrarySelect.vue",
     "frontend/src/components/StorageFolder.vue",
 )
+# Copying a library into another organization, from the Libraries page.
+LIBRARY_COPY = (
+    "frontend/src/components/LibraryCopy.vue",
+    "backend/redlark/library_copy.py",
+)
 # A set with songs from more than one library ("All libraries"), before and after saving it.
 MIXED_SET = (
     "frontend/src/stores/set.ts",
@@ -282,6 +287,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "teams": TEAMS_PAGE,
     "library": LIBRARY_PAGE,
     "libraries": LIBRARIES_PAGE,
+    "copy": LIBRARY_COPY,
     "reports": REPORTS_PAGE,
     "whatsnew": WHATS_NEW,
     "feedback": FEEDBACK,
@@ -835,6 +841,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
 
             if want("libraries"):
                 libraries_page(page, base, label, mobile, snap)
+            if want("copy"):
+                library_copy(page, base, label, mobile, snap)
             if want("whatsnew"):
                 whats_new(page, base, label, mobile, snap)
             if want("feedback"):
@@ -1085,6 +1093,69 @@ def email_change(page, base: str, label: str, snap) -> None:
     page.locator(".login-card .error-text").wait_for()
     snap(page, f"{label}-email-change-expired.png", f"The emailed link, opened after it expired ({label})")
     page.unroute("**/api/auth/confirm-email-change")
+
+
+def library_copy(page, base: str, label: str, mobile: bool, snap) -> None:
+    """Copying Grace Church's library into Riverside Church from the Libraries page, then opening the
+    copy there. Lee makes Alex an admin of Riverside Church for this (copying into an organization
+    needs that), and everything is put back afterwards so the other pictures stay the same."""
+    email, _name, org_name = RIVERSIDE
+    lee = httpx.Client(base_url=base, timeout=30)
+    _ok(lee.post("/api/auth/login", json={"email": email, "password": PASSWORD}))
+    riverside = _ok(lee.get("/api/orgs"))[0]["id"]
+    _ok(lee.post(f"/api/orgs/{riverside}/members", json={"email": EMAIL, "role": "admin"}))
+    size = page.viewport_size
+    page.goto(f"{base}/libraries")
+    kept = page.evaluate("() => [localStorage.getItem('redlark.org'), localStorage.getItem('redlark.library')]")
+    try:
+        page.set_viewport_size({"width": size["width"], "height": 1400})
+        page.reload()
+        card = page.locator("section.library-card", has=page.locator("input[aria-label='Name of Grace Church']"))
+        card.get_by_role("button", name="Copy to another organization").click()
+        form = card.locator(".library-copy-form")
+        form.locator("select").wait_for()
+        if form.locator("select").input_value() == "":
+            form.locator("select").select_option(label=org_name)
+        snap(card, f"{label}-copy-form.png", f"Copy to another organization, opened on Grace Church's library ({label})")
+        form.get_by_role("button", name="Copy", exact=True).click()
+        form.locator(".library-copy-done").wait_for()
+        snap(card, f"{label}-copy-done.png", f"Grace Church's library copied into {org_name} ({label})")
+
+        # The copy is in Riverside Church with the same songs and sets.
+        src = _ok(lee.get("/api/libraries"))  # Lee sees only Riverside's libraries, the copy included
+        copied = next((lib for lib in src if lib["name"] == "Grace Church"), None)
+        if copied is None:
+            raise SystemExit(f"The copy isn't in {org_name}: {src}")
+        alex_libs = page.request.get(f"{base}/api/libraries").json()
+        grace = next(lib for lib in alex_libs if lib["name"] == "Grace Church" and lib["org_id"] != riverside)
+        for what in ("songs", "sets"):
+            a = page.request.get(f"{base}/api/libraries/{grace['id']}/{what}").json()
+            b = page.request.get(f"{base}/api/libraries/{copied['id']}/{what}").json()
+            if len(a) != len(b) or not b:
+                raise SystemExit(f"The copy has {len(b)} {what}, the original {len(a)}")
+
+        form.get_by_role("button", name=f"Open it in {org_name}").click()
+        page.locator("#org-switcher-button", has_text=org_name).wait_for()
+        page.locator("#song-list li.song").first.wait_for()
+        page.set_viewport_size(size)
+        snap(page, f"{label}-copy-opened.png", f"The copy, opened in {org_name} ({label})")
+    finally:
+        page.set_viewport_size(size)
+        for lib in _ok(lee.get("/api/libraries")):
+            if lib["name"] == "Grace Church":
+                _ok(lee.delete(f"/api/libraries/{lib['id']}"))
+        _ok(lee.post(f"/api/orgs/{riverside}/members", json={"email": EMAIL, "role": "member"}))
+    # Back to the organization and library the other pictures start in.
+    page.evaluate(
+        """([org, lib]) => {
+            for (const [key, value] of [['redlark.org', org], ['redlark.library', lib]]) {
+                if (value === null) localStorage.removeItem(key)
+                else localStorage.setItem(key, value)
+            }
+        }""",
+        kept,
+    )
+    page.goto(f"{base}/libraries")
 
 
 def libraries_page(page, base: str, label: str, mobile: bool, snap) -> None:
