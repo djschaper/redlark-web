@@ -1,16 +1,17 @@
 <script setup lang="ts">
-// The organization's teams, people (accounts and name-only) and members (hosted app only).
+// The organization's teams, people (accounts and name-only) and members (hosted app only). It's the
+// organization being worked in (picked in the top bar when someone is in more than one); leaving or
+// deleting one is on the Organizations page.
 import { computed, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import { api } from '../lib/api'
 import { formatBytes } from '../lib/offline'
-import type { Org, OrgMember, OrgRole, Person, Team } from '../lib/types'
+import type { OrgMember, OrgRole, Person, Team } from '../lib/types'
 import { useAppStore } from '../stores/app'
 
 const app = useAppStore()
-const orgs = ref<Org[]>([])
-const orgId = ref('')
-const org = computed(() => orgs.value.find((o) => o.id === orgId.value) ?? null)
+const orgId = computed(() => app.orgId)
+const org = computed(() => app.org)
 const isAdmin = computed(() => org.value?.role === 'admin' || org.value?.role === 'owner')
 const isOwner = computed(() => org.value?.role === 'owner')
 // Song files (audio and PDFs) across the organization's libraries, against its cap if it has one.
@@ -30,15 +31,10 @@ const teams = ref<Team[]>([])
 const people = ref<Person[]>([])
 const members = ref<OrgMember[]>([])
 
+// Fresh counts (song file space) for the page; the top bar's list may be from a while ago.
 async function loadOrgs() {
   if (app.isLocal || app.needsLogin) return
-  try {
-    orgs.value = await api.orgs()
-    const preferred = app.library?.org_id
-    orgId.value = orgs.value.some((o) => o.id === preferred) ? preferred! : orgs.value[0]?.id || ''
-  } catch (e) {
-    app.fail(e)
-  }
+  await app.loadOrgs()
 }
 
 async function load() {
@@ -58,7 +54,7 @@ async function load() {
 }
 
 watch(() => app.info?.mode, loadOrgs, { immediate: true })
-watch(orgId, load)
+watch(orgId, load, { immediate: true })
 
 async function run(action: () => Promise<unknown>) {
   try {
@@ -163,6 +159,7 @@ function removeMember(m: OrgMember) {
   if (!confirm(`Remove ${m.email} from ${org.value?.name}? They lose access to its libraries.`)) return
   run(() => api.removeOrgMember(orgId.value, m.id))
 }
+
 </script>
 
 <template>
@@ -173,10 +170,6 @@ function removeMember(m: OrgMember) {
         <h2>
           {{ org.name }}
           <button v-if="isAdmin" class="btn secondary small" @click="renameOrg"><Icon name="pen" /> Rename</button>
-          <span class="spacer"></span>
-          <select v-if="orgs.length > 1" v-model="orgId" class="text-input" aria-label="Organization">
-            <option v-for="o in orgs" :key="o.id" :value="o.id">{{ o.name }}</option>
-          </select>
         </h2>
         <p v-if="storage" class="org-storage muted">
           <span>Song files: {{ storage.text }}</span>
@@ -277,14 +270,27 @@ function removeMember(m: OrgMember) {
         </div>
         <p v-if="isAdmin && emailOn" class="muted member-invite-note">
           Someone without a Redlark account gets an email with a link to choose their own password.
+          Someone who already has one, in another church say, gets an email saying you added them.
+        </p>
+
+        <p class="muted org-manage-link">
+          To leave {{ org.name }}, make another organization or delete one, go to
+          <RouterLink to="/organizations">Organizations</RouterLink> in the menu.
         </p>
       </template>
-      <p v-else class="muted">You're not in an organization yet.</p>
+      <p v-else class="muted">
+        You're not in an organization yet. Make one on the <RouterLink to="/organizations">Organizations</RouterLink>
+        page, or ask someone to add you to theirs.
+      </p>
     </div>
   </div>
 </template>
 
 <style>
+.org-manage-link {
+  margin-top: 24px;
+}
+
 .org-storage {
   display: flex;
   align-items: center;

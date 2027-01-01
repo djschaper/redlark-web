@@ -197,8 +197,10 @@ export const api = {
   resolveFeedback: (id: number, resolved: boolean) =>
     request<FeedbackItem>('PATCH', `/api/feedback/${id}`, { resolved }),
 
-  libraries: () => request<LibraryInfo[]>('GET', '/api/libraries'),
-  createLibrary: (data: { name: string; kind?: string; path?: string; set_song_path?: string }) =>
+  /** Every library you can open; with an organization, just its libraries. */
+  libraries: (orgId?: string) =>
+    request<LibraryInfo[]>('GET', orgId ? `/api/libraries?org_id=${enc(orgId)}` : '/api/libraries'),
+  createLibrary: (data: { name: string; kind?: string; path?: string; set_song_path?: string; org_id?: string }) =>
     request<LibraryInfo>('POST', '/api/libraries', data),
   updateLibrary: (id: string, data: { name?: string; set_song_path?: string; path?: string }) =>
     request<LibraryInfo>('PATCH', lib(id), data),
@@ -233,7 +235,13 @@ export const api = {
   adminAllowEmail: (email: string) => request<void>('POST', '/api/admin/email-suppressions/allow', { email }),
 
   orgs: () => request<Org[]>('GET', '/api/orgs'),
+  /** A new organization with you as owner, and its first library. */
   createOrg: (name: string) => request<Org>('POST', '/api/orgs', { name }),
+  /** Delete an organization and everything in it (owners), with its name typed again. */
+  deleteOrg: (orgId: string, name: string) => request<void>('DELETE', `${org(orgId)}`, { name }),
+  leaveOrg: (orgId: string) => request<void>('POST', `${org(orgId)}/leave`),
+  /** Hand the organization to another member (owners): they become owner, you become an admin. */
+  transferOrg: (orgId: string, userId: string) => request<{ role: OrgRole }>('POST', `${org(orgId)}/transfer`, { user_id: userId }),
   /** The org's home for sets made with "All libraries" picked (made on first use). */
   sharedSets: (orgId: string) => request<{ library_id: string }>('POST', `${org(orgId)}/shared-sets`),
   renameOrg: (orgId: string, name: string) => request<Org>('PATCH', `${org(orgId)}`, { name }),

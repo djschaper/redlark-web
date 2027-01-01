@@ -7,6 +7,7 @@ import { offlineSupported } from '../lib/offline'
 import { unseenCount } from '../lib/whatsNew'
 import { useAppStore } from '../stores/app'
 import Icon from './Icon.vue'
+import OrgSwitcher from './OrgSwitcher.vue'
 
 const app = useAppStore()
 const router = useRouter()
@@ -47,6 +48,7 @@ function go(path: string) {
     </nav>
 
     <div class="header-right">
+      <OrgSwitcher />
       <div id="profile" :class="{ open: menuOpen }" @mouseleave="menuOpen = false">
         <button
           id="profile-icon"
@@ -69,6 +71,9 @@ function go(path: string) {
             <button v-if="!app.isLocal && app.user" id="account-button" @click="go('/account')"><Icon name="circleUser" />Account</button>
             <button class="mobile-only" @click="go('/org')"><Icon name="users" />Teams</button>
             <button class="mobile-only" @click="go('/reports')"><Icon name="chartSimple" />Reports</button>
+            <button v-if="!app.isLocal && app.user" id="organizations-button" @click="go('/organizations')">
+              <Icon name="users" />Organizations
+            </button>
             <button id="libraries-button" @click="go('/libraries')"><Icon name="bookOpen" />Libraries</button>
             <button @click="go('/settings')"><Icon name="gear" />Settings</button>
             <button id="whats-new-button" @click="go('/whats-new')">
@@ -161,6 +166,8 @@ function go(path: string) {
   align-items: center;
   gap: 8px;
   justify-content: flex-end;
+  margin-left: auto;
+  min-width: 0;
 }
 
 #profile {
@@ -298,7 +305,7 @@ function go(path: string) {
     display: none;
   }
   #page-title {
-    flex: 1;
+    flex: none;
     font-size: 17px;
   }
   .mobile-only {

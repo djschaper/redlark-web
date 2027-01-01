@@ -292,7 +292,10 @@ async function deleteAccount(u: AdminUser) {
                 <button class="btn secondary small" @click="joining = null">Cancel</button>
               </div>
               <div v-else class="row admin-actions">
-                <button class="btn secondary small" @click="startJoin(u)">Add to organization</button>
+                <!-- Not for yourself: you reach a church's songs only when someone there adds you. -->
+                <button v-if="u.id !== app.user?.id" class="btn secondary small" @click="startJoin(u)">
+                  Add to organization or change role
+                </button>
                 <button class="btn secondary small" @click="resetPassword(u)">Set password</button>
                 <template v-if="u.id !== app.user?.id">
                   <button class="btn secondary small" @click="toggleSiteAdmin(u)">

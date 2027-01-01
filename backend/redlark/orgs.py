@@ -44,8 +44,8 @@ def org_role_at_least(role: str | None, needed: str) -> bool:
 
 
 def org_role(db: Session, user: User, org_id: str) -> str | None:
-    if user.is_admin:
-        return "owner"
+    """The user's role in an organization, or None if they aren't in it. Site admins get no role in
+    organizations they don't belong to, so they can't open their libraries, sets or teams."""
     m = db.scalar(select(OrgMember).where(OrgMember.org_id == org_id, OrgMember.user_id == user.id))
     return m.role if m else None
 
@@ -78,8 +78,7 @@ def storage_used_bytes(db: Session, org_id: str) -> int:
 
 
 def orgs_for(db: Session, user: User) -> list[tuple[Organization, str]]:
-    if user.is_admin:
-        return [(o, "owner") for o in db.scalars(select(Organization).order_by(Organization.name))]
+    """The organizations a person belongs to, with their role in each."""
     rows = db.execute(
         select(Organization, OrgMember.role)
         .join(OrgMember, OrgMember.org_id == Organization.id)
@@ -138,6 +137,43 @@ def remove_org_member(db: Session, org_id: str, user_id: str) -> None:
         person.user_id = None
     db.delete(m)
     db.flush()
+
+
+def transfer_org(db: Session, org_id: str, from_user: User, to_user_id: str) -> None:
+    """Hand an organization over: ``to_user_id`` (already a member) becomes an owner, and
+    ``from_user`` steps down to admin, so they can still help but can be removed or leave later."""
+    target = db.scalar(select(OrgMember).where(OrgMember.org_id == org_id, OrgMember.user_id == to_user_id))
+    if target is None:
+        raise OrgError("Add them to the organization first, then hand it over")
+    if to_user_id == from_user.id:
+        raise OrgError("You already own it")
+    target.role = "owner"
+    me = db.scalar(select(OrgMember).where(OrgMember.org_id == org_id, OrgMember.user_id == from_user.id))
+    if me is not None:
+        me.role = "admin"
+    db.flush()
+
+
+def leave_org(db: Session, org_id: str, user_id: str) -> None:
+    """A member leaving an organization on their own. The only member can't leave (that would leave
+    an organization nobody can reach): they delete it instead. The only owner has to make someone
+    else an owner first."""
+    m = db.scalar(select(OrgMember).where(OrgMember.org_id == org_id, OrgMember.user_id == user_id))
+    if m is None:
+        raise OrgError("You're not a member of this organization")
+    others = db.scalar(
+        select(func.count()).select_from(OrgMember).where(OrgMember.org_id == org_id, OrgMember.user_id != user_id)
+    )
+    if not others:
+        raise OrgError(
+            "You're the only member, so leaving would leave it with nobody. Delete the organization instead."
+        )
+    if m.role == "owner":
+        try:
+            _check_other_owner(db, org_id, user_id)
+        except OrgError:
+            raise OrgError("You're the only owner. Make someone else an owner first, then leave.") from None
+    remove_org_member(db, org_id, user_id)
 
 
 def create_org(db: Session, name: str, owner: User | None = None) -> Organization:

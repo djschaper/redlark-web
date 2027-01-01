@@ -598,8 +598,10 @@ def delete_me(
 
 
 @router.get("/libraries")
-def libraries(ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)):
-    return [lib.__dict__ for lib in ctx.libraries_for(user)]
+def libraries(org_id: str = "", ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)):
+    """The libraries you can open, in every organization you belong to; with ``org_id``, just that
+    organization's."""
+    return [lib.__dict__ for lib in ctx.libraries_for(user, org_id or None)]
 
 
 class LibraryIn(BaseModel):
@@ -784,6 +786,17 @@ def find_or_invite(
     return member, True
 
 
+def notify_added(ctx: AppContext, tasks: BackgroundTasks, member: User, inviter: User, place: str) -> None:
+    """Tell someone who already has an account that they were added to ``place`` (with email set up).
+    Call after committing. Nobody is told about adding themselves."""
+    if not ctx.settings.email_enabled or member.id == inviter.id:
+        return
+    subject, body = mail.added_message(
+        ctx.settings, inviter.name or inviter.email, place, mail.link(ctx.settings, "/login")
+    )
+    _queue_mail(ctx, tasks, member.email, subject, body)
+
+
 @router.post("/libraries/{library_id}/members", status_code=201)
 def add_member(
     library_id: str,
@@ -807,11 +820,14 @@ def add_member(
             # Library members are always members of the library's organization.
             orgs.add_org_member(db, org_id, member, "member", keep_higher=True)
         m = db.scalar(select(Membership).where(Membership.user_id == member.id, Membership.library_id == library_id))
+        added = m is None
         if m is None:
             db.add(Membership(user_id=member.id, library_id=library_id, role=data.role))
         else:
             m.role = data.role
         db.commit()
+        if added and not invited:
+            notify_added(ctx, tasks, member, user, f"the {lib.name if lib else 'Redlark'} library")
         return {**_user_out(member), "role": data.role, "invited": invited}
 
 

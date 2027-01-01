@@ -138,8 +138,10 @@ class OrgMemberIn(BaseModel):
 
 
 @router.post("/orgs/{org_id}/members", status_code=201)
-def add_to_org(org_id: str, data: OrgMemberIn, db: Session = Depends(_db)):
-    """Add an existing account to an organization (or change its role there)."""
+def add_to_org(org_id: str, data: OrgMemberIn, db: Session = Depends(_db), me: User = Depends(site_admin)):
+    """Add an existing account to an organization, or change its role there: for setting people up,
+    and for making someone else the owner when the owner has left. Not for yourself: a site admin
+    reaches a church's songs only when someone there adds them, so the church knows."""
     if data.role not in ORG_ROLES:
         raise HTTPException(400, f"Role must be one of {', '.join(ORG_ROLES)}")
     if data.user_id:
@@ -149,6 +151,8 @@ def add_to_org(org_id: str, data: OrgMemberIn, db: Session = Depends(_db)):
         if found is None:
             raise HTTPException(404, "No account with that email")
         user = found
+    if user.id == me.id:
+        raise HTTPException(403, "Ask someone in the organization to add you, so they know you're there")
     try:
         admin.add_to_org(db, org_id, user, data.role)
     except admin.AdminError as exc:

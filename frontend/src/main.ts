@@ -26,6 +26,7 @@ const router = createRouter({
     { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue') },
     { path: '/libraries', name: 'libraries', component: () => import('./views/LibrariesView.vue') },
     { path: '/org', name: 'org', component: () => import('./views/OrgView.vue') },
+    { path: '/organizations', name: 'organizations', component: () => import('./views/OrganizationsView.vue') },
     { path: '/admin', name: 'admin', component: () => import('./views/AdminView.vue') },
     { path: '/reports', name: 'reports', component: () => import('./views/ReportsView.vue') },
     { path: '/whats-new', name: 'whats-new', component: () => import('./views/WhatsNewView.vue') },

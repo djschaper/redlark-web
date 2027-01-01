@@ -85,9 +85,10 @@ function pickPerson(e: Event) {
       </ul>
     </template>
     <ul v-else class="object-list team-list">
-      <li class="drop-hint">
-        {{ app.library?.name }} · {{ app.library?.kind === 'folder' ? 'OpenSong folder' : 'offline library' }}
+      <li v-if="app.library" class="drop-hint">
+        {{ app.library.name }} · {{ app.library.kind === 'folder' ? 'OpenSong folder' : 'offline library' }}
       </li>
+      <li v-else class="drop-hint">Pick a library to plan who plays.</li>
     </ul>
   </div>
 </template>
