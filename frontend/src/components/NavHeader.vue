@@ -40,7 +40,6 @@ function go(path: string) {
 <template>
   <header id="header" class="menu">
     <h1 id="page-title"><RouterLink to="/"><span class="brand-dot" aria-hidden="true"></span>Redlark</RouterLink></h1>
-    <OrgSwitcher />
 
     <nav id="nav" aria-label="Main">
       <RouterLink class="menu-button" to="/" exact-active-class="active">Songs</RouterLink>
@@ -49,6 +48,7 @@ function go(path: string) {
     </nav>
 
     <div class="header-right">
+      <OrgSwitcher />
       <div id="profile" :class="{ open: menuOpen }" @mouseleave="menuOpen = false">
         <button
           id="profile-icon"
@@ -164,6 +164,7 @@ function go(path: string) {
   gap: 8px;
   justify-content: flex-end;
   margin-left: auto;
+  min-width: 0;
 }
 
 #profile {

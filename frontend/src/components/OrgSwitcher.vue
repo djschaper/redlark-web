@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The organization picker in the top bar (hosted app). Someone can belong to several organizations,
+// The organization picker at the right of the top bar, beside the profile circle (hosted app). Someone can belong to several organizations,
 // like two churches or a private one of their own, and works in one at a time: its libraries, sets
 // and teams. Site admins also see the organizations they don't belong to. "New organization" makes
 // one with them as owner and a first library, then switches to it.
@@ -195,8 +195,6 @@ async function create() {
 }
 
 .org-switcher-menu {
-  left: 0;
-  right: auto;
   width: 300px;
   max-width: calc(100vw - 24px);
 }
