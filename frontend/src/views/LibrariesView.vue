@@ -5,6 +5,7 @@
 import { computed, nextTick, onMounted, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ImportExport from '../components/ImportExport.vue'
+import LibraryCopy from '../components/LibraryCopy.vue'
 import StorageFolder from '../components/StorageFolder.vue'
 import { api } from '../lib/api'
 import { installDialogOpen, installed } from '../lib/install'
@@ -122,6 +123,7 @@ onMounted(() => offline.loadStorage())
         </div>
         <div v-if="lib.org_name" class="muted library-org">{{ lib.org_name }}</div>
         <a v-if="!app.isLocal" href="/library" class="library-access" @click.prevent="openAccess(lib.id)">Who can use it</a>
+        <LibraryCopy v-if="!app.isLocal && lib.role === 'owner'" :lib="lib" />
 
         <label v-if="app.libraries.length > 1" class="row library-default">
           <input type="radio" name="default-library" :checked="defaultId === lib.id" @change="setDefault(lib.id)" />

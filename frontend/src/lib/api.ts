@@ -8,6 +8,7 @@ import type {
   ExportFormat,
   FeedbackItem,
   FeedbackKind,
+  LibraryCopied,
   LibraryInfo,
   Org,
   OrgMember,
@@ -205,6 +206,9 @@ export const api = {
   updateLibrary: (id: string, data: { name?: string; set_song_path?: string; path?: string }) =>
     request<LibraryInfo>('PATCH', lib(id), data),
   deleteLibrary: (id: string) => request<void>('DELETE', lib(id)),
+  /** Copy a library (songs, sets and files) into another of your organizations, as a new library you own. */
+  copyLibrary: (id: string, data: { org_id: string; name?: string }) =>
+    request<LibraryCopied>('POST', `${lib(id)}/copy`, data),
   members: (id: string) => request<(AppInfo['user'] & { role: string })[]>('GET', `${lib(id)}/members`),
   addMember: (id: string, data: { email: string; role: string; password?: string; name?: string }) =>
     request<{ invited?: boolean }>('POST', `${lib(id)}/members`, data),

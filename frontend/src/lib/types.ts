@@ -107,6 +107,19 @@ export interface LibraryInfo {
   shared_sets_id?: string
 }
 
+/** A library just copied into another organization (POST /api/libraries/{id}/copy). */
+export interface LibraryCopied {
+  id: string
+  name: string
+  org_id: string
+  org_name: string
+  songs: number
+  sets: number
+  files: number
+  /** Files listed on a song whose bytes weren't on the server, so they were left out. */
+  missing_files: number
+}
+
 export type OrgRole = 'member' | 'admin' | 'owner'
 
 export interface Org {
