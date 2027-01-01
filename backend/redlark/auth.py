@@ -306,9 +306,8 @@ def role_at_least(role: str | None, needed: str) -> bool:
 
 
 def membership_role(db: Session, user: User, library_id: str) -> str | None:
-    """A user's role on a library: site admins and the library's org owners/admins are owners."""
-    if user.is_admin:
-        return "owner"
+    """A user's role on a library: the library's org owners/admins are owners. Being a site admin
+    gives no access to any organization's libraries: it's for the Admin page (accounts, not songs)."""
     link = db.get(OrgLibrary, library_id)
     if link is not None:
         om = db.scalar(select(OrgMember).where(OrgMember.org_id == link.org_id, OrgMember.user_id == user.id))

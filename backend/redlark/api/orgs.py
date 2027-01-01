@@ -47,7 +47,6 @@ def _org_out(db: Session, ctx: AppContext, o: Organization, role: str, member: b
         "id": o.id,
         "name": o.name,
         "role": role,
-        # False for an organization a site admin can open without belonging to it.
         "member": member,
         # Accounts in it, so the Organizations page can say when you're the only one.
         "member_count": db.scalar(select(func.count()).select_from(OrgMember).where(OrgMember.org_id == o.id)) or 0,
@@ -59,11 +58,9 @@ def _org_out(db: Session, ctx: AppContext, o: Organization, role: str, member: b
 
 @router.get("/orgs")
 def list_orgs(ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
-    """The organizations you belong to, then (site admins only) every other one, marked member false."""
+    """The organizations you belong to (site admins too: being one opens no other organization)."""
     with _db(ctx) as db:
-        mine = [_org_out(db, ctx, o, role) for o, role in orgs.orgs_for(db, user)]
-        others = [_org_out(db, ctx, o, "owner", member=False) for o in orgs.other_orgs_for_admin(db, user)]
-        return mine + others
+        return [_org_out(db, ctx, o, role) for o, role in orgs.orgs_for(db, user)]
 
 
 class NewOrgIn(OrgIn):
@@ -106,6 +103,25 @@ def delete_org(org_id: str, data: DeleteOrgIn, ctx: AppContext = Depends(get_ctx
         deleted = accounts.delete_organization(db, org_id)
         db.commit()
     accounts.remove_library_files(ctx.settings.server_attachments_dir(), deleted)
+
+
+class TransferIn(BaseModel):
+    user_id: str = Field(max_length=64)
+
+
+@router.post("/orgs/{org_id}/transfer")
+def transfer_org(org_id: str, data: TransferIn, ctx: AppContext = Depends(get_ctx), user: User = Depends(current_user)):
+    """Hand the organization to another member (owners only), for when the person running it
+    changes. They become an owner and you become an admin. If the owner is gone and can't do this,
+    a site admin can make someone else the owner from the Admin page."""
+    with _db(ctx) as db:
+        _need(db, user, org_id, "owner")
+        try:
+            orgs.transfer_org(db, org_id, user, data.user_id)
+        except orgs.OrgError as exc:
+            raise _fail(exc)
+        db.commit()
+        return {"role": "admin"}
 
 
 @router.post("/orgs/{org_id}/leave", status_code=204)
@@ -186,7 +202,7 @@ def add_org_member(
         member, invited = find_or_invite(
             ctx, db, tasks, request, user, data.email, data.name, data.password, org.name if org else "an organization"
         )
-        existing = orgs.org_role(db, member, org_id) if not member.is_admin else None
+        existing = orgs.org_role(db, member, org_id)
         if existing == "owner" and data.role != "owner":
             _need(db, user, org_id, "owner")
         was_member = db.scalar(

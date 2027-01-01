@@ -257,7 +257,7 @@ def create_user_cmd(
     email: str,
     password: str = typer.Option(..., prompt=True, hide_input=True, confirmation_prompt=True),
     name: str = typer.Option("", help="Display name."),
-    admin: bool = typer.Option(False, help="Site admin (can see every library and use the Admin page)."),
+    admin: bool = typer.Option(False, help="Site admin (gets the Admin page for accounts; opens no other organization's libraries)."),
     library: str = typer.Option("", help="Create a library with this name owned by the user, in a new organization."),
     org: str = typer.Option("", help='Name for that new organization (default: "<name>\'s organization").'),
 ) -> None:

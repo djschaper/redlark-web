@@ -44,8 +44,8 @@ def org_role_at_least(role: str | None, needed: str) -> bool:
 
 
 def org_role(db: Session, user: User, org_id: str) -> str | None:
-    if user.is_admin:
-        return "owner"
+    """The user's role in an organization, or None if they aren't in it. Site admins get no role in
+    organizations they don't belong to, so they can't open their libraries, sets or teams."""
     m = db.scalar(select(OrgMember).where(OrgMember.org_id == org_id, OrgMember.user_id == user.id))
     return m.role if m else None
 
@@ -78,22 +78,14 @@ def storage_used_bytes(db: Session, org_id: str) -> int:
 
 
 def orgs_for(db: Session, user: User) -> list[tuple[Organization, str]]:
-    """The organizations a person belongs to, with their role in each (site admins act as owners)."""
+    """The organizations a person belongs to, with their role in each."""
     rows = db.execute(
         select(Organization, OrgMember.role)
         .join(OrgMember, OrgMember.org_id == Organization.id)
         .where(OrgMember.user_id == user.id)
         .order_by(Organization.name)
     ).all()
-    return [(o, "owner" if user.is_admin else r) for o, r in rows]
-
-
-def other_orgs_for_admin(db: Session, user: User) -> list[Organization]:
-    """For a site admin, the organizations they don't belong to (they can still open them)."""
-    if not user.is_admin:
-        return []
-    mine = select(OrgMember.org_id).where(OrgMember.user_id == user.id)
-    return list(db.scalars(select(Organization).where(Organization.id.not_in(mine)).order_by(Organization.name)))
+    return [(o, r) for o, r in rows]
 
 
 def ensure_person(db: Session, org_id: str, user: User) -> Person:
@@ -144,6 +136,21 @@ def remove_org_member(db: Session, org_id: str, user_id: str) -> None:
     if person is not None:
         person.user_id = None
     db.delete(m)
+    db.flush()
+
+
+def transfer_org(db: Session, org_id: str, from_user: User, to_user_id: str) -> None:
+    """Hand an organization over: ``to_user_id`` (already a member) becomes an owner, and
+    ``from_user`` steps down to admin, so they can still help but can be removed or leave later."""
+    target = db.scalar(select(OrgMember).where(OrgMember.org_id == org_id, OrgMember.user_id == to_user_id))
+    if target is None:
+        raise OrgError("Add them to the organization first, then hand it over")
+    if to_user_id == from_user.id:
+        raise OrgError("You already own it")
+    target.role = "owner"
+    me = db.scalar(select(OrgMember).where(OrgMember.org_id == org_id, OrgMember.user_id == from_user.id))
+    if me is not None:
+        me.role = "admin"
     db.flush()
 
 

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // Organizations (from the menu, hosted app): the organizations you're in, with your role. Open one to
-// work in it, rename it (admins and owners), go to its teams and members, leave it, or delete it
-// (owners, with its name typed again). New organization makes one with you as its owner.
+// work in it, rename it (admins and owners), go to its teams and members, hand it over to another
+// member (owners, for when the person running it changes), leave it, or delete it (owners, with its
+// name typed again). New organization makes one with you as its owner.
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import { api } from '../lib/api'
-import type { Org } from '../lib/types'
+import type { Org, OrgMember } from '../lib/types'
 import { useAppStore } from '../stores/app'
 import { useSetStore } from '../stores/set'
 
@@ -14,7 +15,7 @@ const app = useAppStore()
 const set = useSetStore()
 const router = useRouter()
 
-const mine = computed(() => app.orgs.filter((o) => o.member !== false))
+const mine = computed(() => app.orgs)
 const ROLE_TEXT: Record<Org['role'], string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
 const canEdit = (o: Org) => o.role === 'owner' || o.role === 'admin'
 
@@ -94,6 +95,7 @@ const busy = ref(false)
 const nameMatches = (o: Org) => deleteName.value.trim().toLowerCase() === o.name.trim().toLowerCase()
 
 function startDelete(o: Org) {
+  handingId.value = ''
   deletingId.value = deletingId.value === o.id ? '' : o.id
   deleteName.value = ''
 }
@@ -107,6 +109,45 @@ async function remove(o: Org) {
     deletingId.value = ''
     deleteName.value = ''
     await afterGone(o, `Deleted ${o.name}`)
+  } catch (e) {
+    app.fail(e)
+  } finally {
+    busy.value = false
+  }
+}
+
+// ---------------------------------------------------------------- hand over
+const handingId = ref('')
+const handTo = ref('')
+const candidates = ref<OrgMember[]>([])
+
+async function startHandOver(o: Org) {
+  deletingId.value = ''
+  if (handingId.value === o.id) {
+    handingId.value = ''
+    return
+  }
+  handingId.value = o.id
+  handTo.value = ''
+  candidates.value = []
+  try {
+    candidates.value = (await api.orgMembers(o.id)).filter((m) => m.id !== app.user?.id)
+  } catch (e) {
+    app.fail(e)
+  }
+}
+
+async function handOver(o: Org) {
+  const to = candidates.value.find((m) => m.id === handTo.value)
+  if (!to || busy.value) return
+  const who = to.name || to.email
+  if (!confirm(`Make ${who} the owner of ${o.name}? You'll stay in it as an admin, and ${who} can change that.`)) return
+  busy.value = true
+  try {
+    await api.transferOrg(o.id, to.id)
+    handingId.value = ''
+    await app.loadLibraries()
+    app.notify(`${who} now owns ${o.name}. You're an admin there.`)
   } catch (e) {
     app.fail(e)
   } finally {
@@ -183,11 +224,27 @@ async function create() {
             >
               Leave
             </button>
+            <button v-if="o.role === 'owner' && (o.member_count ?? 2) > 1" class="btn secondary small" @click="startHandOver(o)">
+              Hand over
+            </button>
             <button v-if="o.role === 'owner'" class="btn secondary small danger-text" @click="startDelete(o)">
               <Icon name="trash" /> Delete
             </button>
           </div>
           <p v-if="leaveBlocked(o)" class="muted org-card-note">{{ leaveBlocked(o) }}</p>
+          <div v-if="handingId === o.id" class="org-card-handover">
+            <p class="muted">
+              For when someone else takes over running it. They become its owner and you stay as an admin, so you can
+              still help until they remove you or you leave. To hand it to someone new, add them on the Teams page first.
+            </p>
+            <div class="row">
+              <select v-model="handTo" class="text-input" :aria-label="`New owner of ${o.name}`">
+                <option value="" disabled>Pick the new owner</option>
+                <option v-for="m in candidates" :key="m.id" :value="m.id">{{ m.name ? `${m.name} (${m.email})` : m.email }}</option>
+              </select>
+              <button class="btn" :disabled="busy || !handTo" @click="handOver(o)">Make them owner</button>
+            </div>
+          </div>
           <div v-if="deletingId === o.id" class="org-card-delete">
             <p class="muted">
               This removes all of its libraries, songs, sets, files and teams for everyone in it. Their accounts and
@@ -278,6 +335,7 @@ async function create() {
   font-size: 13px;
 }
 
+.org-card-handover .row,
 .org-card-delete .row,
 .org-new {
   flex-wrap: wrap;

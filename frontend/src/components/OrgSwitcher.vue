@@ -1,9 +1,8 @@
 <script setup lang="ts">
 // The organization picker at the right of the top bar, beside the profile circle (hosted app). It's
 // only there for someone in more than one organization, like two churches or a private one of their
-// own, who works in one at a time: its libraries, sets and teams. Site admins also see the
-// organizations they don't belong to. Making, renaming, leaving and deleting them is on the
-// Organizations page (from the menu), which the picker links to.
+// own, who works in one at a time: its libraries, sets and teams. Making, renaming, handing over,
+// leaving and deleting them is on the Organizations page (from the menu), which the picker links to.
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Org } from '../lib/types'
@@ -16,10 +15,9 @@ const set = useSetStore()
 const router = useRouter()
 const open = ref(false)
 
-const mine = computed(() => app.orgs.filter((o) => o.member !== false))
-const others = computed(() => app.orgs.filter((o) => o.member === false))
-// Someone in one organization has nothing to pick (a site admin can still open the others).
-const shown = computed(() => !app.isLocal && !!app.user && app.orgsLoaded && (mine.value.length > 1 || others.value.length > 0))
+const mine = computed(() => app.orgs)
+// Someone in one organization has nothing to pick.
+const shown = computed(() => !app.isLocal && !!app.user && app.orgsLoaded && mine.value.length > 1)
 const label = computed(() => app.org?.name || 'Pick an organization')
 const ROLE_TEXT: Record<Org['role'], string> = { owner: 'Owner', admin: 'Admin', member: 'Member' }
 
@@ -82,24 +80,6 @@ function manage() {
         <span class="org-switcher-item-name">{{ o.name }}</span>
         <span class="org-switcher-role">{{ ROLE_TEXT[o.role] }}</span>
       </button>
-      <p v-if="!mine.length" class="org-switcher-empty">You're not in an organization yet.</p>
-      <template v-if="others.length">
-        <div class="org-switcher-heading">Other organizations (site admin)</div>
-        <div class="org-switcher-others">
-          <button
-            v-for="o in others"
-            :key="o.id"
-            class="org-switcher-item"
-            :class="{ current: o.id === app.orgId }"
-            role="menuitemradio"
-            :aria-checked="o.id === app.orgId"
-            @click="pick(o)"
-          >
-            <span class="org-switcher-check"><Icon v-if="o.id === app.orgId" name="check" /></span>
-            <span class="org-switcher-item-name">{{ o.name }}</span>
-          </button>
-        </div>
-      </template>
       <div class="org-switcher-divider"></div>
       <button id="org-switcher-manage" @click="manage"><Icon name="gear" />Manage organizations</button>
     </div>
@@ -201,20 +181,6 @@ function manage() {
   color: var(--text-2);
   font-size: 12px;
   font-weight: 400;
-}
-
-/* A site admin can see many organizations; the list scrolls instead of running off the page. */
-.org-switcher-others {
-  display: flex;
-  flex-direction: column;
-  max-height: 220px;
-  overflow-y: auto;
-}
-
-.org-switcher-empty {
-  margin: 4px 10px 6px;
-  color: var(--text-2);
-  font-size: 13px;
 }
 
 .org-switcher-divider {

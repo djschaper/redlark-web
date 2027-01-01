@@ -240,6 +240,8 @@ export const api = {
   /** Delete an organization and everything in it (owners), with its name typed again. */
   deleteOrg: (orgId: string, name: string) => request<void>('DELETE', `${org(orgId)}`, { name }),
   leaveOrg: (orgId: string) => request<void>('POST', `${org(orgId)}/leave`),
+  /** Hand the organization to another member (owners): they become owner, you become an admin. */
+  transferOrg: (orgId: string, userId: string) => request<{ role: OrgRole }>('POST', `${org(orgId)}/transfer`, { user_id: userId }),
   /** The org's home for sets made with "All libraries" picked (made on first use). */
   sharedSets: (orgId: string) => request<{ library_id: string }>('POST', `${org(orgId)}/shared-sets`),
   renameOrg: (orgId: string, name: string) => request<Org>('PATCH', `${org(orgId)}`, { name }),

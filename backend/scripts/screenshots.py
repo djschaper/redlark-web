@@ -599,8 +599,8 @@ def invite_pages(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
 
 def org_switcher(browser, ctx_opts, page, base: str, label: str, mobile: bool, snap) -> None:
     """The organization picker: Alex's two churches, switching to Riverside Church and back, then the
-    Organizations page. Also the top bar of someone in one organization (no picker), and a site admin's
-    picker, with the organizations they can open without belonging to them."""
+    Organizations page, with handing Grace Church over and deleting it opened. Also the top bar of
+    someone in one organization, which has no picker."""
 
     def accept(dialog) -> None:
         dialog.accept()  # "Switching organizations clears the set you haven't saved"
@@ -638,6 +638,10 @@ def org_switcher(browser, ctx_opts, page, base: str, label: str, mobile: bool, s
         full=True,
     )
     grace = page.locator('.org-card[data-org="Grace Church"]')
+    grace.get_by_role("button", name="Hand over").click()
+    grace.locator(".org-card-handover select option", has_text="Sam Lee").wait_for(state="attached")
+    grace.locator(".org-card-handover select").select_option(label="Sam Lee (sam@example.org)")
+    snap(grace, f"{label}-organizations-handover.png", f"Handing an organization to another member, who becomes its owner ({label})")
     grace.get_by_role("button", name="Delete").click()
     grace.locator(".org-card-delete").wait_for()
     snap(grace, f"{label}-organizations-delete.png", f"Deleting an organization: its name is typed again ({label})")
@@ -654,15 +658,6 @@ def org_switcher(browser, ctx_opts, page, base: str, label: str, mobile: bool, s
     spage.locator("#song-list li.song").first.wait_for()
     snap(spage.locator("#header"), f"{label}-header-one-org.png", "Someone in one organization: no picker in the top bar (desktop)")
     solo.close()
-
-    admin = browser.new_context(**ctx_opts)
-    apage = admin.new_page()
-    sign_in(apage, base, ADMIN_EMAIL)
-    apage.goto(f"{base}/")
-    apage.locator("#org-switcher-button").click()
-    apage.locator("#org-switcher-menu").wait_for()
-    snap(apage, f"{label}-org-switcher-admin.png", "A site admin's picker: other organizations they can open (desktop)")
-    admin.close()
 
 
 def blocked_email(ctx, page, base: str, label: str, snap) -> None:
@@ -1925,7 +1920,7 @@ def main() -> None:
             want = screen_filter(changed, named)
             if want("feedback"):
                 make_admin(Path(tmp) / "screens.db", EMAIL)
-            if want("admin") or want("orgs"):
+            if want("admin"):
                 seed_admin(base, Path(tmp))
             if opts.seed_only:
                 print(f"Seeded {base}")

@@ -91,9 +91,8 @@ class AppContext:
     def libraries_for(self, user: User | None, org_id: str | None = None) -> list[LibraryInfo]:
         """The libraries a person can open. In the hosted app that's the libraries of the
         organizations they belong to (all of them as an org admin, else the ones they're added to),
-        or with ``org_id`` just that organization's. Site admins can open any library, but only the
-        organizations they belong to are listed unless they name one, so their library list (and
-        what their device keeps offline) isn't every church on the server."""
+        or with ``org_id`` just that organization's. Being a site admin adds nothing here: it's for
+        the Admin page, not for opening other churches' songs."""
         if self.mode == "local":
             assert self.local
             return [LibraryInfo(lib.id, lib.name, "owner", lib.kind, lib.path) for lib in self.local.load().libraries]
@@ -121,10 +120,6 @@ class AppContext:
                 )
 
             roles: dict[str, str] = {}
-            if user.is_admin and org_id:
-                for lib_id, lib_org_id in lib_org.items():
-                    if lib_org_id == org_id:
-                        roles[lib_id] = "owner"
             admin_orgs = db.scalars(
                 select(OrgMember.org_id).where(OrgMember.user_id == user.id, OrgMember.role.in_(("admin", "owner")))
             ).all()
@@ -135,7 +130,7 @@ class AppContext:
                 select(Membership.library_id, Membership.role).where(Membership.user_id == user.id)
             ).all():
                 if lib_id not in hidden:
-                    roles.setdefault(lib_id, "owner" if user.is_admin else role)
+                    roles.setdefault(lib_id, role)
             if org_id:
                 roles = {lib_id: role for lib_id, role in roles.items() if lib_org.get(lib_id) == org_id}
             libs = db.scalars(select(Library).where(Library.id.in_(list(roles))).order_by(Library.name)).all()

@@ -17,8 +17,10 @@ hasn't opened What's new since.
 - **More than one organization.** One account can now belong to several organizations, like two
   churches or a private one of your own, each with its own libraries, sets and teams. If you're in
   more than one, switch between them with the organization name beside your profile circle. The new
-  Organizations page in the menu lists yours, and lets you rename one, leave one, make a new one, or
-  delete one you own.
+  Organizations page in the menu lists yours, and lets you rename one, leave one, make a new one,
+  hand one you own to someone else when the person running it changes, or delete it.
+- **Your songs stay with your church.** Redlark's own site admins can no longer open an
+  organization's libraries, sets or teams unless someone there adds them.
 - **People lists fit on phones.** On a library's page and the Teams page, each person now shows as
   their name and email with the role and Remove underneath, so nothing runs off the edge of a phone.
 

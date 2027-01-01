@@ -172,7 +172,7 @@ export const useAppStore = defineStore('app', () => {
     await showOrg()
   }
 
-  /** The organizations this person belongs to (and, for site admins, the others). With no signal,
+  /** The organizations this person belongs to. With no signal,
    * the ones their saved libraries are in. */
   async function loadOrgs() {
     if (isLocal.value || !info.value?.user) {
@@ -208,12 +208,6 @@ export const useAppStore = defineStore('app', () => {
     const picked = org.value
     if (!picked) {
       libraries.value = allLibraries.value
-    } else if (picked.member === false) {
-      // A site admin looking at an organization they don't belong to.
-      libraries.value = await api.libraries(picked.id).catch((e) => {
-        fail(e)
-        return []
-      })
     } else {
       libraries.value = allLibraries.value.filter((l) => !l.org_id || l.org_id === picked.id)
     }

@@ -113,7 +113,6 @@ export interface Org {
   id: string
   name: string
   role: OrgRole
-  /** False for an organization a site admin can open without belonging to it. */
   member?: boolean
   /** How many accounts are in it. */
   member_count?: number

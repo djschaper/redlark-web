@@ -201,18 +201,65 @@ def test_delete_an_org(server, tmp_path):
         assert db.scalar(select(User).where(User.email == "amy@x.org")) is not None
 
 
-def test_site_admin_lists_own_orgs_and_can_open_others(server):
-    _signup(server, "amy@x.org", "Hope")
+def test_site_admin_opens_no_other_organization(server):
+    amy = _signup(server, "amy@x.org", "Hope")
+    hope_org = amy.get("/api/orgs").json()[0]["id"]
+    hope_lib = amy.get("/api/libraries").json()[0]["id"]
     root = _account(server, "root@x.org", "Root's church", admin=True)
-    listed = root.get("/api/orgs").json()
-    assert [(o["name"], o["member"]) for o in listed] == [("Root's church", True), ("amy's organization", False)]
-    # Their library list (and what their device keeps offline) is their own organization's...
+    # Only their own organization is listed, as for anyone else...
+    assert [(o["name"], o["member"]) for o in root.get("/api/orgs").json()] == [("Root's church", True)]
     assert [lib["name"] for lib in root.get("/api/libraries").json()] == ["Root's church songs"]
-    # ...and another one's when they open it.
-    hope = next(o for o in listed if not o["member"])
-    libs = root.get("/api/libraries", params={"org_id": hope["id"]}).json()
-    assert [(lib["name"], lib["role"]) for lib in libs] == [("Hope", "owner")]
-    assert root.get(f"/api/libraries/{libs[0]['id']}/songs").status_code == 200
-    # A library made without naming an organization goes in their own, not the first on the server.
-    r = root.post("/api/libraries", json={"name": "Choir"})
-    assert r.json()["org_name"] == "Root's church"
+    # ...and being a site admin opens no one else's songs, sets, teams or people.
+    assert root.get("/api/libraries", params={"org_id": hope_org}).json() == []
+    assert root.get(f"/api/libraries/{hope_lib}/songs").status_code == 404
+    assert root.get(f"/api/libraries/{hope_lib}/members").status_code == 404
+    assert root.get(f"/api/orgs/{hope_org}/teams").status_code == 404
+    assert root.get(f"/api/orgs/{hope_org}/people").status_code == 404
+    assert root.patch(f"/api/orgs/{hope_org}", json={"name": "Mine now"}).status_code == 404
+    assert root.request("DELETE", f"/api/orgs/{hope_org}", json={"name": "amy's organization"}).status_code == 404
+    # The Admin page still lists the organization, for running accounts...
+    assert any(o["id"] == hope_org for o in root.get("/api/admin/orgs").json())
+    # ...but can't be used to add yourself to it.
+    r = root.post(f"/api/admin/orgs/{hope_org}/members", json={"email": "root@x.org", "role": "owner"})
+    assert r.status_code == 403
+    assert root.get(f"/api/libraries/{hope_lib}/songs").status_code == 404
+    # A library made without naming an organization goes in their own.
+    assert root.post("/api/libraries", json={"name": "Choir"}).json()["org_name"] == "Root's church"
+    # Someone at Hope can add them, and then they're in it like any member.
+    amy.post(f"/api/orgs/{hope_org}/members", json={"email": "root@x.org", "role": "member"})
+    assert {o["name"]: o["role"] for o in root.get("/api/orgs").json()}["amy's organization"] == "member"
+
+
+def test_owner_hands_the_organization_over(server):
+    derek = _signup(server, "derek@x.org", "Grace")
+    org = derek.get("/api/orgs").json()[0]["id"]
+    _signup(server, "amy@x.org", "Hope")
+    _signup(server, "sam@x.org", "Other")
+    amy_id = derek.post(f"/api/orgs/{org}/members", json={"email": "amy@x.org", "role": "member"}).json()["id"]
+    amy = _login(server, "amy@x.org")
+    # Only an owner can, and only to someone already in it.
+    assert amy.post(f"/api/orgs/{org}/transfer", json={"user_id": amy_id}).status_code == 403
+    with server.state.ctx.sessions() as db:
+        sam_id = db.scalar(select(User.id).where(User.email == "sam@x.org"))
+    r = derek.post(f"/api/orgs/{org}/transfer", json={"user_id": sam_id})
+    assert r.status_code == 400 and "Add them" in r.json()["detail"]
+
+    r = derek.post(f"/api/orgs/{org}/transfer", json={"user_id": amy_id})
+    assert r.status_code == 200, r.text
+    roles = {m["email"]: m["role"] for m in amy.get(f"/api/orgs/{org}/members").json()}
+    assert roles == {"derek@x.org": "admin", "amy@x.org": "owner"}
+    # Derek can now leave, and Amy runs it with its libraries.
+    assert derek.post(f"/api/orgs/{org}/leave").status_code == 204
+    assert [lib["name"] for lib in amy.get("/api/libraries", params={"org_id": org}).json()] == ["Grace"]
+
+
+def test_site_admin_makes_a_new_owner_when_the_owner_is_gone(server):
+    derek = _signup(server, "derek@x.org", "Grace")
+    org = derek.get("/api/orgs").json()[0]["id"]
+    _signup(server, "amy@x.org", "Hope")
+    derek.post(f"/api/orgs/{org}/members", json={"email": "amy@x.org", "role": "member"})
+    root = _account(server, "root@x.org", admin=True)
+    r = root.post(f"/api/admin/orgs/{org}/members", json={"email": "amy@x.org", "role": "owner"})
+    assert r.status_code == 201
+    amy = _login(server, "amy@x.org")
+    assert {o["id"]: o["role"] for o in amy.get("/api/orgs").json()}[org] == "owner"

@@ -600,7 +600,7 @@ def delete_me(
 @router.get("/libraries")
 def libraries(org_id: str = "", ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)):
     """The libraries you can open, in every organization you belong to; with ``org_id``, just that
-    organization's (a site admin can name any organization)."""
+    organization's."""
     return [lib.__dict__ for lib in ctx.libraries_for(user, org_id or None)]
 
 
