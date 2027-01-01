@@ -688,10 +688,22 @@ def update_library(
         return {"id": lib.id, "name": lib.name}
 
 
+class DeleteLibraryIn(BaseModel):
+    # Hosted app: the library's name, typed again, so it isn't deleted by a slip.
+    name: str = Field(default="", max_length=255)
+
+
 @router.delete("/libraries/{library_id}", status_code=204)
-def delete_library(library_id: str, ctx: AppContext = Depends(get_ctx), user: User | None = Depends(current_user)):
-    """Local: forgets the library (files are left alone). Server: deletes it."""
-    _owner(ctx, user, library_id)
+def delete_library(
+    library_id: str,
+    data: DeleteLibraryIn | None = None,
+    ctx: AppContext = Depends(get_ctx),
+    user: User | None = Depends(current_user),
+):
+    """Local: forgets the library (files are left alone). Server: deletes it for everyone, with its
+    songs, sets and song files, for the library's owners (and its organization's admins and owners),
+    with its name typed again. Songs of it in the organization's "All libraries" sets stay there by
+    name only. The organization's hidden home for "All libraries" sets can't be deleted this way."""
     if ctx.mode == "local":
         assert ctx.local
         settings = ctx.local.load()
@@ -700,12 +712,26 @@ def delete_library(library_id: str, ctx: AppContext = Depends(get_ctx), user: Us
             settings.active_library = settings.libraries[0].id if settings.libraries else ""
         ctx.local.save(settings)
         return
-    assert ctx.sessions
+    assert ctx.sessions and user
     with ctx.sessions() as db:
         lib = db.get(Library, library_id)
-        if lib:
-            db.delete(lib)
-            db.commit()
+        role = membership_role(db, user, library_id) if lib else None
+        if lib is None or role is None:
+            raise HTTPException(404, "Library not found")
+        if library_id in orgs.shared_sets_library_ids(db):
+            raise HTTPException(
+                400, "That's where the organization's All libraries sets are kept, so it can't be deleted"
+            )
+        if not role_at_least(role, "owner"):
+            raise HTTPException(403, "Only library owners can delete a library")
+        typed = (data.name if data else "").strip().casefold()
+        if not typed or typed != lib.name.strip().casefold():
+            raise HTTPException(400, "Type the library's name exactly to delete it")
+        db.delete(lib)
+        db.commit()
+    # Song files are on disk, in a folder named after the library. Copies made into another
+    # organization have their own folder (hard links), so they keep their files.
+    accounts.remove_library_files(ctx.settings.server_attachments_dir(), [library_id])
 
 
 class CopyLibraryIn(BaseModel):
