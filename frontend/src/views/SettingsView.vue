@@ -7,6 +7,7 @@ import { capoChords, type CapoChords } from '../lib/capo'
 import { chordColor, customChord, printChords, type ChordColor, type PrintChords } from '../lib/chordColor'
 import { colorTheme, customAccent, customHeader, palette, pickTheme, PRESETS } from '../lib/colors'
 import { useAppStore } from '../stores/app'
+import PageTurnerSetting from '../components/PageTurnerSetting.vue'
 
 const app = useAppStore()
 
@@ -241,6 +242,7 @@ async function openWebsite() {
           reminder. Capo and actual chords adds the chords as they sound, in brackets. Tap the capo above a song to
           change it. Saved on this device.</small>
       </div>
+      <PageTurnerSetting />
       <div class="row"><button class="btn" @click="savePrefs">Save</button></div>
 
       <p v-if="!app.isLocal" class="muted">

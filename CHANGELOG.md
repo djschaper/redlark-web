@@ -13,6 +13,12 @@ comment markers is left out of the page. Adding a line puts a dot on the menu fo
 hasn't opened What's new since.
 -->
 
+## 2027-01-01
+- **Bluetooth page turners.** Pair a page turner pedal with your phone, tablet or computer, and on a
+  song each press turns a page; at the end of a song from the set it goes on to the next one (in Fit,
+  a whole song at a time). Most pedals work as they are. If yours sends other keys, pick them in
+  Settings > Page turner, or press its pedals there to teach Redlark.
+
 ## 2026-12-31
 - **Delete a library.** On the Libraries page, a library's owner (or an admin of its organization)
   can now delete it with Delete, after typing its name. Its songs, sets and files go for everyone who
