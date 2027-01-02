@@ -6,6 +6,7 @@ import { capoChords } from '../lib/capo'
 import { parseKey, transposeChord } from '../lib/chords'
 import { useFullscreen } from '../lib/fullscreen'
 import { drawerProgress, edgeSwipeOpens, startsAtEdge } from '../lib/edgeSwipe'
+import { customKeys, pageTurn, turnDirection, turnerKeys, type Row, type ScrollView } from '../lib/pageTurner'
 import { dragOffset, lockAxis, swipeStep } from '../lib/swipe'
 import type { Attachment, ExportFormat } from '../lib/types'
 import { useAppStore } from '../stores/app'
@@ -120,6 +121,11 @@ function usesArrowKeys(el: Element | null): boolean {
   return false
 }
 
+// A dialog (Send feedback, Install) is open: keys are its own.
+function inDialog(el: Element | null): boolean {
+  return !!el?.closest('[role="dialog"], dialog') || !!document.querySelector('[aria-modal="true"]:not(.set-drawer)')
+}
+
 // Up/down arrows transpose the previewed song a semitone (chords view only, like the key picker).
 function transpose(delta: number) {
   const key = parseKey(preview.key)
@@ -127,10 +133,44 @@ function transpose(delta: number) {
   preview.changeKey(transposeChord(key, delta))
 }
 
+// A Bluetooth page turner (it types as a keyboard): a page of the song at a time, then on through the
+// set. The keys are picked in Settings (lib/pageTurner.ts). Fit and sheet music don't scroll here, so
+// each press moves a whole song. A page turns at once, so the eye finds the top of the new page.
+function scrollView(): { el: HTMLElement; view: ScrollView } | null {
+  if (showSheet.value && pdfFiles.value.length) return null
+  const el = windowEl.value?.querySelector<HTMLElement>('.sheet-scroll')
+  if (!el || app.layout === 'fit') return null
+  const box = el.getBoundingClientRect()
+  const rows: Row[] = []
+  for (const r of el.querySelectorAll<HTMLElement>('.song-content .line, .song-content .section-title')) {
+    const b = r.getBoundingClientRect()
+    if (!b.height) continue
+    const top = b.top - box.top + el.scrollTop
+    rows.push({ top, bottom: top + b.height, heading: r.classList.contains('section-title') })
+  }
+  return { el, view: { scrollTop: el.scrollTop, clientHeight: el.clientHeight, scrollHeight: el.scrollHeight, rows } }
+}
+
+function turnPage(dir: -1 | 1) {
+  const found = scrollView()
+  const turn = pageTurn(dir, found?.view ?? null, canGo)
+  if (turn?.kind === 'scroll') found?.el.scrollTo({ top: turn.top, behavior: 'instant' })
+  else if (turn?.kind === 'song') goSet(turn.step)
+}
+
 function onKey(e: KeyboardEvent) {
+  if (e.defaultPrevented) return
+  const turn = turnDirection(e, turnerKeys.value, customKeys.value)
+  if (turn) {
+    if (!preview.song || !windowEl.value?.getClientRects().length) return // nothing shown / panel hidden
+    if (drawerOpen.value || usesArrowKeys(document.activeElement) || inDialog(document.activeElement)) return
+    e.preventDefault()
+    if (!e.repeat) turnPage(turn) // a pedal held down turns one page, not a flurry
+    return
+  }
   const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 }[e.key]
   if (!step) return
-  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
   if (!preview.song || !windowEl.value?.getClientRects().length) return // nothing shown / panel hidden
   if (usesArrowKeys(document.activeElement)) return
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {

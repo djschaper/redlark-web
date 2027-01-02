@@ -213,6 +213,9 @@ LONG_SET_TITLES = {
 }
 # Full screen's list of the set's songs, opened by its button and by a swipe in from the left edge.
 SET_DRAWER = ("frontend/src/components/SetDrawer.vue", "frontend/src/lib/edgeSwipe.ts")
+# Bluetooth page turners: Settings > Page turner (a pedal's key learned and tried), and on a phone a
+# song from the set turned a page at a time with Page Down, then on to the next song and back.
+PAGE_TURNER = ("frontend/src/lib/pageTurner.ts", "frontend/src/components/PageTurnerSetting.vue")
 # What's new: the dot on the menu for changes not seen yet, and the page (from CHANGELOG.md).
 WHATS_NEW = ("CHANGELOG.md", "frontend/src/views/WhatsNewView.vue", "frontend/src/lib/whatsNew.ts")
 # Send feedback from the menu, and the site admins' Feedback inbox.
@@ -302,6 +305,7 @@ SCREENS: dict[str, tuple[str, ...]] = {
     "blocked": BLOCKED_EMAIL,
     "invite": INVITE,
     "orgs": ORG_SWITCHER,
+    "pageturner": PAGE_TURNER,
 }
 
 
@@ -779,6 +783,8 @@ def capture(base: str, out: Path, want) -> list[tuple[str, str]]:
                 song_layouts(page, base, label, mobile, snap, standard=want("song"))
             if want("drawer"):
                 set_drawer(ctx, page, base, label, mobile, snap)
+            if want("pageturner"):
+                page_turner(page, base, label, mobile, snap)
             if want("titlebar"):
                 set_nav_titles(ctx, page, base, label, mobile, snap)
             if not mobile and want("colors"):
@@ -1888,6 +1894,65 @@ def swipe_through_set(ctx, page, base: str, label: str, snap) -> None:
 
     drag(box["x"] + box["width"] * 0.2, mid_y, 170, 0)
     nav.filter(has_text="1 / 4").wait_for(timeout=5000)
+
+
+def page_turner(page, base: str, label: str, mobile: bool, snap) -> None:
+    """Settings > Page turner, with keys learned and tried as a pedal would send them; then, on a
+    phone, the set's first song turned with Page Down (the default keys): a page, then on to the
+    next song at its end, and back with Page Up. The run fails if a key press doesn't do that."""
+    page.goto(f"{base}/settings")
+    field = page.locator(".page-turner-setting")
+    field.wait_for()
+    field.scroll_into_view_if_needed()
+    page.keyboard.press("PageDown")
+    field.get_by_text("turns to the next page").wait_for()
+    snap(field, f"{label}-page-turner.png", f"Settings > Page turner, with a pedal's Page Down pressed ({label})")
+    field.get_by_role("button", name="My own keys", exact=True).click()
+    buttons = field.get_by_role("button", name="Learn", exact=True)
+    buttons.nth(0).click()
+    page.keyboard.press("Space")
+    field.get_by_role("button", name="Learn", exact=True).nth(1).click()
+    page.keyboard.press("Shift+Space")
+    if "Shift+Space" not in field.inner_text() or field.locator("kbd").count() < 2:
+        raise SystemExit("Settings > Page turner didn't learn the keys pressed")
+    page.keyboard.press("Shift+Space")
+    field.get_by_text("turns to the previous page").wait_for()
+    snap(field, f"{label}-page-turner-own.png", f"Page turner with My own keys learned: Space and Shift+Space ({label})")
+    # Back to the default keys for the song below.
+    field.get_by_role("button", name="Page Down / Up", exact=True).click()
+    if not mobile:
+        return
+
+    page.goto(f"{base}/sets")
+    page.locator("#set-list li.set", has_text=SET_NAME).click()
+    page.locator("#set-song-list li.song").first.locator(".song-title-container").click()
+    page.locator("#preview-window .song-sheet").wait_for()
+    nav = page.locator(".set-nav-label")
+    nav.filter(has_text="1 / 4").wait_for()
+    fit_button = page.locator(".song-toolbar").get_by_role("button", name="Fit", exact=True)
+    if page.locator(".song-sheet.fit").count():  # the last layout used is remembered
+        fit_button.click()
+        page.locator(".song-sheet:not(.fit)").wait_for()
+    scroller = page.locator("#preview-window .sheet-scroll")
+    scroll_top = lambda: scroller.evaluate("el => el.scrollTop")  # noqa: E731
+    if scroller.evaluate("el => el.scrollHeight <= el.clientHeight"):
+        raise SystemExit("The set's first song fits without scrolling, so the page turner can't be pictured")
+    page.keyboard.press("PageDown")
+    page.wait_for_timeout(200)
+    if scroll_top() <= 0 or "1 / 4" not in nav.inner_text():
+        raise SystemExit("Page Down didn't turn a page of the song")
+    snap(page, f"{label}-page-turner-page2.png", "A page turner's Page Down: the song's next page, starting on a whole line")
+    for _ in range(12):
+        if "2 / 4" in nav.inner_text():
+            break
+        page.keyboard.press("PageDown")
+        page.wait_for_timeout(150)
+    nav.filter(has_text="2 / 4").wait_for(timeout=3000)
+    if scroll_top() != 0:
+        raise SystemExit("The next song didn't open at its top")
+    snap(page, f"{label}-page-turner-next-song.png", "Page Down at the end of a song: the next song in the set")
+    page.keyboard.press("PageUp")
+    nav.filter(has_text="1 / 4").wait_for(timeout=3000)
 
 
 def set_drawer(ctx, page, base: str, label: str, mobile: bool, snap) -> None:
